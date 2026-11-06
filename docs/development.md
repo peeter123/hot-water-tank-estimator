@@ -196,11 +196,10 @@ device per entry, so only the rules about devices appearing or disappearing at r
   times are rounded to the millisecond, and `--thin` can thin a counter (the `week` fixture uses 20 s on the energy
   counter, keeping the rows around every heating change so each increase stays in its run).
 - `tests/fixtures/previous_release_model.txt` and `tests/fixtures/previous_release_calibration.txt` are copies of
-  `model.py` and `calibration.py` as deployed before the change `harden-sources-and-heat-input` (commit e74907f,
-  after the release v0.1.0 at be615fc). A test loads each as a module and restores a store saved now with its own
-  `TankModel.from_dict` and `Calibrator.restore`, so a rollback is checked by running the old code. A store saved now
-  also loads in v0.1.0. Refresh them after a release, before the next change that adds store keys, and adapt it if it
-  stops importing against the current package.
+  `model.py` and `calibration.py` of the release v0.2.0 (tag v0.2.0, commit 742e0e6). A test loads each as a module
+  and restores a store saved now with its own `TankModel.from_dict` and `Calibrator.restore`, so a rollback is checked
+  by running the old code: a store saved now loads in v0.2.0. Refresh them after a release, before the next change
+  that adds store keys, and adapt it if it stops importing against the current package.
 - Home Assistant tests share `tests/common.py`: made-up source entity IDs, entry options, and a `Rig` that changes
   the sources and feeds the same inputs to a reference `TankModel` to compare the entities with. `TID251` (banned
   `tests` import) is ignored under `tests/` for these relative imports. A test with the recorder asks for

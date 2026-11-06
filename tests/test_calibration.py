@@ -1828,7 +1828,7 @@ def test_heat_outside_a_run_clears_the_first_drop_state() -> None:
 def _previous_release_calibration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> type[Calibrator]:
-    """Load the previous release's `calibration.py` (commit e74907f, kept as a fixture) as a module."""
+    """Load the previous release's `calibration.py` (v0.2.0, kept as a fixture) as a module."""
     name = "custom_components.hot_water_tank_estimator.previous_release_calibration"
     source = (
         Path(__file__).parent / "fixtures" / "previous_release_calibration.txt"
@@ -1857,13 +1857,14 @@ def test_a_calibration_saved_now_loads_in_the_previous_release(
     assert len(old.closures) == len(rig.cal.closures)
     assert old.closures[-1].t_charge == pytest.approx(closure.t_charge)
     assert old.closures[-1].status == CLOSURE
+    assert old.closures[-1].heat == pytest.approx(closure.heat)
     assert old.sample_count == rig.cal.sample_count
 
 
 def test_a_calibration_with_an_open_window_and_an_armed_drop_loads_in_the_previous_release(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A rollback: the previous release's restore ignores `quiet_window`, `drop` and `observed`."""
+    """A rollback: the previous release's restore reads `quiet_window`, `drop` and `observed` and keeps them."""
     previous = _previous_release_calibration(monkeypatch)
     rig, _end = heat_rig()
     assert rig.cal._drop == "armed"  # noqa: SLF001
@@ -1877,6 +1878,9 @@ def test_a_calibration_with_an_open_window_and_an_armed_drop_loads_in_the_previo
     old.restore(data)
     assert len(old.closures) == len(rig.cal.closures)
     assert old.sample_count == rig.cal.sample_count
+    assert vars(old._window) == vars(rig.cal._window)  # noqa: SLF001
+    assert old._drop == "armed"  # noqa: SLF001
+    assert old.to_dict()["observed"] == data["observed"]
     # And the other direction: the current restore reads it back.
     new = Calibrator(rig.cal.base)
     new.restore(data)

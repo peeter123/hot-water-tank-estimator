@@ -16,6 +16,7 @@ the replay tests and the backtest.
 """
 
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -32,6 +33,7 @@ from .const import (
     DEFAULT_COLD_COLDEST_DAY,
     DEFAULT_COLD_MEAN,
     DEFAULT_HUMIDITY_RISE,
+    DEFAULT_HUMIDITY_SILENCE,
     DEFAULT_HUMIDITY_WINDOW,
     DEFAULT_LONG_DRAW_MINUTES,
     DEFAULT_LOSS_COEFFICIENT,
@@ -40,6 +42,7 @@ from .const import (
     DEFAULT_MIX_TEMPERATURE,
     DEFAULT_NEXT_SHOWER_MINUTES,
     DEFAULT_OTHER_HOT_SHARE,
+    DEFAULT_OUTSIDE_HEAT,
     DEFAULT_POWER_THRESHOLD,
     DEFAULT_RECLASSIFY_WINDOW,
     DEFAULT_SENSOR_HEIGHT,
@@ -53,6 +56,7 @@ from .const import (
     DEFAULT_USABLE_FRACTION,
     DETECTOR_HOLD_SECONDS,
     HEATING_TIMEOUT_SECONDS,
+    MIN_RUN_MINUTES,
     SHOWER_MIN_MINUTES,
     WATER_HEAT_CAPACITY_WH,
 )
@@ -75,6 +79,7 @@ class EventKind(StrEnum):
     CALIBRATION = "calibration"
     HOT_WATER_RAN_OUT = "hot_water_ran_out"
     SHOWER_FLOW = "shower_flow"
+    SHORT_RUN = "short_run"
 
 
 @dataclass(frozen=True)
@@ -189,6 +194,8 @@ class ModelOptions:
     shower_flow_range: tuple[float, float] | None = None
     humidity_rise: float = DEFAULT_HUMIDITY_RISE  # percentage points
     humidity_window: float = DEFAULT_HUMIDITY_WINDOW  # minutes
+    # Hours without a report after which a humidity sensor counts as silent; 0 is off.
+    humidity_silence: float = DEFAULT_HUMIDITY_SILENCE
     long_draw_minutes: float = DEFAULT_LONG_DRAW_MINUTES  # 0 is off
     reclassify_window: float = DEFAULT_RECLASSIFY_WINDOW  # minutes
     session_gap: float = DEFAULT_SESSION_GAP  # seconds
@@ -196,6 +203,9 @@ class ModelOptions:
     shower_end_minutes: float = DEFAULT_SHOWER_END_MINUTES  # minutes
     next_shower_minutes: float = DEFAULT_NEXT_SHOWER_MINUTES  # minutes
     power_threshold: float = DEFAULT_POWER_THRESHOLD  # W
+    # Whether heat outside a heating run (counter increases or power above the threshold
+    # while no run is active) raises the tank average. Off drops it.
+    outside_heat: bool = DEFAULT_OUTSIDE_HEAT
 
     def classifier_options(
         self, humidity_configured: bool = False
@@ -216,6 +226,20 @@ class ModelOptions:
             next_shower_minutes=self.next_shower_minutes,
             humidity_configured=humidity_configured,
         )
+
+
+@dataclass
+class HumidityReport:
+    """What the model knows of one humidity sensor's reports.
+
+    Attributes:
+        last_report: When the sensor last reported a valid reading, None before its first.
+            An unchanged report counts, so this can be later than the last change.
+        unavailable: Whether its last state was unavailable (or not a number).
+    """
+
+    last_report: datetime | None = None
+    unavailable: bool = False
 
 
 @dataclass(frozen=True)
@@ -247,12 +271,14 @@ class IntervalSums:
         loss: Sum of `(t_avg - t_ambient) * dt` in K*h.
         other: Sum of `dV * (t_ch - t_cold) / V` over other draws in K, for a share of 1.
         mixed: Sum of the mixed-draw drops in K.
+        heat: Sum of the T_avg rises of heat outside a heating run in K.
     """
 
     hours: float = 0.0
     loss: float = 0.0
     other: float = 0.0
     mixed: float = 0.0
+    heat: float = 0.0
 
     def as_dict(self) -> dict[str, float]:
         """Return the sums as a JSON-compatible dict."""
@@ -261,6 +287,7 @@ class IntervalSums:
             "loss": self.loss,
             "other": self.other,
             "mixed": self.mixed,
+            "heat": self.heat,
         }
 
     @classmethod
@@ -271,6 +298,8 @@ class IntervalSums:
             loss=float(data["loss"]),
             other=float(data["other"]),
             mixed=float(data["mixed"]),
+            # Added with the heat outside a run: older saved sums lack it.
+            heat=float(data.get("heat", 0.0)),
         )
 
 
@@ -380,6 +409,11 @@ class TankModel:
         self._bal_ch = self.t_ch
         self._now = now
         self._classifier = DrawClassifier(self._classifier_options(options))
+        # The start counts as the last report of a humidity sensor that has not reported yet.
+        self._started = now
+        self._humidity_reports: dict[str, HumidityReport] = {
+            sensor_id: HumidityReport() for sensor_id in sources.humidity_sensors
+        }
         # The last draw session that ended, and the state after the latest draw increase,
         # which becomes that record when the classifier reports the session's end.
         self._draw_end: DrawEnd | None = None
@@ -426,6 +460,13 @@ class TankModel:
         self._increase_sums: IntervalSums | None = None
         # When the last run ended: counter increases soon after it still belong to that run.
         self._last_run_end: datetime | None = None
+        # Runs shorter than the minimum since the last charge: they added heat without a charge.
+        self._short_runs = 0
+        # Whether the run that just ended was short: its counter lag then raises T_avg.
+        self._last_run_short = False
+        # K of T_avg rise from heat outside runs and short runs since the last charge or reset
+        # that a raise by the tank sensor has not credited yet.
+        self._heat_uncredited = 0.0
         # Seconds each source was unavailable in this calibration interval, and since when the
         # sources that are unavailable now have been.
         self._unavailable: dict[str, float] = {}
@@ -451,7 +492,9 @@ class TankModel:
         """
         now, events = self._begin(now)
         self._mark("water_meter", _finite(value), now)
-        result = self._classifier.on_meter(now, value, unit)
+        result = self._classifier.on_meter(
+            now, value, unit, degraded=self.humidity_degraded(now)
+        )
         self._collect_draw_end(now)
         events += self._collect_shower_end(now)
         if result is None:
@@ -463,12 +506,31 @@ class TankModel:
         return events
 
     def on_humidity(
-        self, now: datetime, sensor_id: str, value: float | None
+        self,
+        now: datetime,
+        sensor_id: str,
+        value: float | None,
+        reported: datetime | None = None,
     ) -> list[ModelEvent]:
-        """Process a bathroom humidity reading in percent."""
+        """Process a bathroom humidity reading in percent.
+
+        Args:
+            now: Time of the reading.
+            sensor_id: Which sensor read it.
+            value: Relative humidity in percent, None when unavailable.
+            reported: When the sensor sent this reading, if that was before `now` (the state's
+                `last_reported`, for a state read at a restart or an unchanged report). A valid
+                reading is a report at this time, else at `now`.
+
+        Returns:
+            The events the reading caused.
+        """
         now, events = self._begin(now)
         self._mark(f"humidity:{sensor_id}", _finite(value), now)
-        reclassify = self._classifier.on_humidity(now, sensor_id, value)
+        self._note_humidity(now, sensor_id, _finite(value), reported)
+        reclassify = self._classifier.on_humidity(
+            now, sensor_id, value, degraded=self.humidity_degraded(now)
+        )
         self._collect_draw_end(now)
         events += self._collect_shower_end(now)
         events += self._apply_reclassify(now, reclassify)
@@ -495,6 +557,14 @@ class TankModel:
         events += self._evaluate_heating(now)
         if self._heating and self.sources.energy_counter:
             events += self._apply_heat(now, delta)
+        elif self._counter_lag(now) and self._last_run_short:
+            # A short run charged nothing, so its counter lag raises T_avg like any run heat.
+            events += self._apply_heat(now, delta)
+        elif not self._counter_lag(now) and not self._heating:
+            # Heat while no run is active, such as the heat of cooling: raises T_avg only.
+            # With the option off it is dropped, for a counter that also measures space heating.
+            if self.sources.energy_counter and self.options.outside_heat:
+                events += self._apply_outside_heat(now, delta)
         elif self._counter_lag(now):
             # The counter reports the last step of a run after the run ended. The model has
             # charged already, so only the closure uses it.
@@ -586,13 +656,24 @@ class TankModel:
         self._ambient_restored = None
         return events
 
-    def tick(self, now: datetime) -> list[ModelEvent]:
+    def tick(
+        self, now: datetime, humidity_reports: Mapping[str, datetime] | None = None
+    ) -> list[ModelEvent]:
         """Advance time: standing loss, run timeout, shower detection windows, sensor bounds.
 
         The runtime calls it at least every 5 minutes.
+
+        Args:
+            now: The current time.
+            humidity_reports: Each humidity sensor's latest `last_reported`, so a report that
+                repeats the last value (no state change) counts as a report.
         """
         now, events = self._begin(now)
-        reclassify = self._classifier.update(now)
+        for sensor_id, reported in (humidity_reports or {}).items():
+            report = self._humidity_reports.get(sensor_id)
+            if report is not None and not report.unavailable:
+                self._note_humidity(now, sensor_id, True, reported)
+        reclassify = self._classifier.update(now, degraded=self.humidity_degraded(now))
         self._collect_draw_end(now)
         events += self._collect_shower_end(now)
         events += self._apply_reclassify(now, reclassify)
@@ -644,6 +725,7 @@ class TankModel:
         self._clamp()
         self._bal_avg, self._bal_ch = self.t_avg, self.t_ch
         self._reset_interval(now)
+        self._heat_uncredited = 0.0
         self._last_reset = now
         self._classifier.clear_pending()
         events.append(self._record(now, EventKind.CHARGE, {"manual": True}, before))
@@ -807,8 +889,9 @@ class TankModel:
         """Return when the draw session in progress becomes a shower, None when it cannot.
 
         With no shower in progress it is the session start plus the next shower time while the
-        bathroom is humid, or plus the long-draw duration without a humidity sensor. It is the
-        earliest moment: the shower starts at the first meter increase at or after it.
+        bathroom is humid or no humidity sensor reports, or plus the long-draw duration without
+        a humidity sensor. It is the earliest moment: the shower starts at the first meter
+        increase at or after it.
         """
         return self._classifier.session_shower_time
 
@@ -824,6 +907,41 @@ class TankModel:
         if self.next_shower_start is not None:
             wakes.append(self._classifier.session_expiry)
         return min((wake for wake in wakes if wake is not None), default=None)
+
+    def humidity_silent(self, sensor_id: str, now: datetime) -> bool:
+        """Return whether a humidity sensor is silent at `now`.
+
+        It is silent when the silence time is above 0, its last state was not unavailable and
+        it has not reported for the silence time. Before its first report it counts from the
+        model's start.
+        """
+        silence = self.options.humidity_silence
+        report = self._humidity_reports.get(sensor_id)
+        if silence <= 0 or report is None or report.unavailable:
+            return False
+        last = self._started if report.last_report is None else report.last_report
+        return now - last >= timedelta(hours=silence)
+
+    def humidity_degraded(self, now: datetime) -> bool:
+        """Return whether a humidity sensor is configured and every one is unavailable or silent.
+
+        Shower detection then falls back to the draw length (see draw-classification).
+        """
+        return bool(self._humidity_reports) and all(
+            report.unavailable or self.humidity_silent(sensor_id, now)
+            for sensor_id, report in self._humidity_reports.items()
+        )
+
+    def humidity_status(self, now: datetime) -> dict[str, dict[str, Any]]:
+        """Return each humidity sensor's last report, unavailable flag and silent state."""
+        return {
+            sensor_id: {
+                "last_report": _iso(report.last_report),
+                "unavailable": report.unavailable,
+                "silent": self.humidity_silent(sensor_id, now),
+            }
+            for sensor_id, report in self._humidity_reports.items()
+        }
 
     @property
     def detection_available(self) -> bool:
@@ -943,6 +1061,24 @@ class TankModel:
         elif since is None:
             self._down_since[source] = now
 
+    def _note_humidity(
+        self,
+        now: datetime,
+        sensor_id: str,
+        valid: bool,
+        reported: datetime | None,
+    ) -> None:
+        """Record a humidity sensor's state: unavailable, or a report at `reported` (else `now`)."""
+        report = self._humidity_reports.get(sensor_id)
+        if report is None:
+            return  # not a configured humidity sensor
+        report.unavailable = not valid
+        if not valid:
+            return
+        time = now if reported is None else min(now, reported)
+        if report.last_report is None or time > report.last_report:
+            report.last_report = time
+
     def _counter_lag(self, now: datetime) -> bool:
         """Return whether a counter increase now belongs to the run that just ended."""
         end = self._last_run_end
@@ -1004,6 +1140,26 @@ class TankModel:
                 t_avg_after=event.t_avg_after,
                 t_ch_after=event.t_ch_after,
             )
+        elif (
+            kind == EventKind.HEAT
+            and change.get("outside_run")
+            and last is not None
+            and last.kind == EventKind.HEAT
+            and last.change.get("outside_run")
+        ):
+            # Power outside a run logs a step per input: merge them, as loss events are.
+            merged = {
+                **change,
+                "energy_kwh": last.change["energy_kwh"] + change["energy_kwh"],
+                "t_avg_rise": last.change["t_avg_rise"] + change["t_avg_rise"],
+            }
+            self._events[-1] = replace(
+                last,
+                time=now,
+                change=merged,
+                t_avg_after=event.t_avg_after,
+                t_ch_after=event.t_ch_after,
+            )
         else:
             self._events.append(event)
         return event
@@ -1016,6 +1172,10 @@ class TankModel:
         """
         now = max(now, self._now)
         events = self._step_loss(now)
+        if not self._heating:
+            # Power since its last reading counts before anything else changes, so a sensor
+            # raise or a run start sees the heat.
+            events += self._integrate_power(now)
         events += self._refresh_cold(now)
         events += self._evaluate_heating(now)
         return now, events
@@ -1109,33 +1269,77 @@ class TankModel:
         skipped = min(de, max(0.0, self.options.startup_energy - self._startup_used))
         self._startup_used += skipped
         rise = (de - skipped) * 1000 / (WATER_HEAT_CAPACITY_WH * self.options.volume)
+        self._raise_average(rise)
+        # A raise by the tank sensor does not count this heat twice. A charge clears it.
+        self._heat_uncredited += rise
+        change = {"energy_kwh": de, "startup_used_kwh": skipped, "t_avg_rise": rise}
+        return [self._record(now, EventKind.HEAT, change, before)]
+
+    def _apply_outside_heat(self, now: datetime, de: float) -> list[ModelEvent]:
+        """Raise t_avg by de * 1000 / (1.163 * V) K for heat while no run is active.
+
+        No start-up energy, no charge and no reset: the circuit already runs, for cooling.
+        """
+        before = self._temps()
+        de = max(0.0, de)
+        rise = de * 1000 / (WATER_HEAT_CAPACITY_WH * self.options.volume)
+        self._raise_average(rise)
+        self._sums.heat += rise
+        self._heat_uncredited += rise
+        change = {"energy_kwh": de, "t_avg_rise": rise, "outside_run": True}
+        return [self._record(now, EventKind.HEAT, change, before)]
+
+    def _raise_average(self, rise: float) -> None:
+        """Raise t_avg and the balance by `rise` K, with t_ch at least t_avg, and clamp."""
         self.t_avg += rise
         self.t_ch = max(self.t_ch, self.t_avg)
         self._bal_avg += rise
         self._bal_ch = max(self._bal_ch, self._bal_avg)
         self._clamp()
-        change = {"energy_kwh": de, "startup_used_kwh": skipped, "t_avg_rise": rise}
-        return [self._record(now, EventKind.HEAT, change, before)]
 
     def _integrate_power(self, now: datetime) -> list[ModelEvent]:
         """Apply the energy of the heat power since its last reading (left Riemann sum).
 
-        Only while a run is active and power is the energy source: de = P * dt, P in W, dt in h.
+        Only while power is the energy source: de = P * dt, P in W, dt in h. Outside a run it
+        counts only a reading above the power threshold, so standby readings do not add up.
+        The part within the counter lag after a run end is the run's tail, whatever the
+        option: for the closure only after a charge, T_avg after a short run. Only the part
+        beyond the lag is heat outside a run, and it counts only with the option on.
         """
         src = self.sources
         if (
-            not self._heating
-            or not src.power
+            not src.power
             or src.energy_counter
             or self._power is None
             or self._power_time is None
         ):
             return []
-        hours = max(0.0, (now - self._power_time).total_seconds()) / 3600
-        self._power_time = now
-        if hours <= 0:
+        outside = not self._heating
+        if outside and self._power <= self.options.power_threshold:
             return []
-        return self._apply_heat(now, self._power * hours / 1000)
+        start = self._power_time
+        total = max(0.0, (now - start).total_seconds()) / 3600
+        self._power_time = now
+        if total <= 0:
+            return []
+        if not outside:
+            return self._apply_heat(now, self._power * total / 1000)
+        lag = 0.0
+        end = self._last_run_end
+        if end is not None:
+            lag_end = end + timedelta(seconds=COUNTER_LAG_SECONDS)
+            lag = max(0.0, (min(now, lag_end) - max(start, end)).total_seconds() / 3600)
+        events: list[ModelEvent] = []
+        if lag > 0:
+            de = self._power * lag / 1000
+            if self._last_run_short:
+                events += self._apply_heat(now, de)
+            else:
+                change = {"counter_lag_kwh": de, "run_end": _iso(end)}
+                events.append(self._record(now, EventKind.HEAT, change, self._temps()))
+        if self.options.outside_heat and total - lag > 0:
+            events += self._apply_outside_heat(now, self._power * (total - lag) / 1000)
+        return events
 
     def _follow_sensor(self, now: datetime) -> list[ModelEvent]:
         """Without a heat input, rise to the tank sensor while heating is active."""
@@ -1166,9 +1370,12 @@ class TankModel:
         rules: list[str] = []
         if t_s > self.t_ch + delta:
             # Heat the model did not see: t_ch to the sensor, t_avg by the same step.
+            # Heat already counted outside a run or in a short run is not added again.
             step = t_s - self.t_ch
+            credit = min(step, self._heat_uncredited)
+            self._heat_uncredited -= credit
             self.t_ch = t_s
-            self.t_avg += step
+            self.t_avg += step - credit
             rules.append("raise_t_ch")
         self._clamp()
         span = self.t_ch - self.t_cold
@@ -1262,8 +1469,10 @@ class TankModel:
         self._run_start_avg = self.t_avg
         self._run_snapshot = replace(self._sums)
         self._draw_log.clear()
+        self._last_run_short = False
         if self._power is not None:
-            # Power before the run start is not part of the run.
+            # Power before the run start is not part of the run (`_begin` has counted it as
+            # heat outside a run already).
             self._power_time = now
 
     def _charge_temperature(self, t_end: datetime) -> tuple[float | None, str]:
@@ -1294,6 +1503,9 @@ class TankModel:
         """End the run: T_avg = T_ch = the charged temperature."""
         events = self._integrate_power(now)
         before = self._temps()
+        start = self._run_start
+        if start is not None and (t_end - start).total_seconds() < MIN_RUN_MINUTES * 60:
+            return events + self._end_short_run(now, t_end, before)
         charge, source = self._charge_temperature(t_end)
         run_sums = self._run_sums(t_end, now)
         change: dict[str, Any] = {
@@ -1309,6 +1521,7 @@ class TankModel:
             "interval": self._run_snapshot.as_dict(),
             "run": run_sums.as_dict(),
             "unavailable_seconds": self.unavailable_seconds(now),
+            "short_runs": self._short_runs,
         }
         late = [entry for entry in self._draw_log if entry[0] > t_end]
         self._draw_log.clear()
@@ -1326,10 +1539,31 @@ class TankModel:
         self._clamp()
         self._last_reset = now
         self._reset_interval(now)
+        self._heat_uncredited = 0.0
         self._classifier.clear_pending(until=t_end)
         self._last_charge_temp = self.t_ch
         events.append(self._record(now, EventKind.CHARGE, change, before))
         return events + self._replay_late_draws(now, t_end, late)
+
+    def _end_short_run(
+        self, now: datetime, t_end: datetime, before: tuple[float, float]
+    ) -> list[ModelEvent]:
+        """End a run shorter than the minimum: its heat stays in T_avg, and nothing charges."""
+        change = {
+            "run_start": _iso(self._run_start),
+            "run_end": t_end.isoformat(),
+            "run_energy_kwh": self._run_energy,
+            "startup_used_kwh": self._startup_used,
+        }
+        # The run's energy and start-up energy used stay until the next run starts: the counter
+        # lag after this run goes through the same start-up energy.
+        self._heating = False
+        self._run_start = None
+        self._draw_log.clear()
+        self._last_run_end = t_end
+        self._last_run_short = True
+        self._short_runs += 1
+        return [self._record(now, EventKind.SHORT_RUN, change, before)]
 
     def _run_sums(self, t_end: datetime, now: datetime) -> IntervalSums:
         """Return the balance sums of the run: from its start to `t_end`.
@@ -1349,6 +1583,7 @@ class TankModel:
             loss=end.loss - start.loss,
             other=end.other - start.other,
             mixed=end.mixed - start.mixed,
+            heat=end.heat - start.heat,
         )
 
     def _replay_late_draws(
@@ -1387,6 +1622,7 @@ class TankModel:
     def _reset_interval(self, now: datetime) -> None:
         """Start a new calibration interval at `now`."""
         self._sums = IntervalSums()
+        self._short_runs = 0
         self._last_charge_temp = None
         self._run_snapshot = IntervalSums()
         self._increase_sums = None
@@ -1433,8 +1669,18 @@ class TankModel:
             if self._increase_sums is None
             else self._increase_sums.as_dict(),
             "last_run_end": _iso(self._last_run_end),
+            "short_runs": self._short_runs,
+            "last_run_short": self._last_run_short,
+            "heat_uncredited": self._heat_uncredited,
             "unavailable": self._unavailable,
             "down_since": {s: t.isoformat() for s, t in self._down_since.items()},
+            "humidity_reports": {
+                sensor_id: {
+                    "last_report": _iso(report.last_report),
+                    "unavailable": report.unavailable,
+                }
+                for sensor_id, report in self._humidity_reports.items()
+            },
             "classifier": self._classifier.to_dict(),
             "draw_end": None if self._draw_end is None else self._draw_end.as_dict(),
             "last_draw": None if self._last_draw is None else self._last_draw.as_dict(),
@@ -1519,6 +1765,9 @@ class TankModel:
             if data.get("increase_sums") is not None:
                 model._increase_sums = IntervalSums.from_dict(data["increase_sums"])
             model._last_run_end = _from_iso(data.get("last_run_end"))
+            model._short_runs = int(data.get("short_runs", 0))
+            model._last_run_short = bool(data.get("last_run_short", False))
+            model._heat_uncredited = float(data.get("heat_uncredited", 0.0))
             model._unavailable = {
                 s: float(v) for s, v in data.get("unavailable", {}).items()
             }
@@ -1526,6 +1775,14 @@ class TankModel:
                 s: datetime.fromisoformat(t)
                 for s, t in data.get("down_since", {}).items()
             }
+            # Added with the humidity silence: older saved states lack it, and a sensor that is
+            # no longer configured has no say.
+            for sensor_id, item in data.get("humidity_reports", {}).items():
+                if sensor_id in model._humidity_reports:
+                    model._humidity_reports[sensor_id] = HumidityReport(
+                        last_report=_from_iso(item.get("last_report")),
+                        unavailable=bool(item.get("unavailable", False)),
+                    )
             model._classifier.restore(data["classifier"])
             # Added with "Hot water ran out": older saved states lack it.
             if (draw_end := data.get("draw_end")) is not None:
@@ -1542,6 +1799,7 @@ class TankModel:
 __all__ = [
     "DrawEnd",
     "EventKind",
+    "HumidityReport",
     "IntervalSums",
     "ModelEvent",
     "ModelOptions",

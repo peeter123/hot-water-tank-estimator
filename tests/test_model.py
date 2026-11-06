@@ -1486,7 +1486,7 @@ def test_a_state_saved_before_short_runs_loads() -> None:
 
 
 def _previous_release_model(monkeypatch: pytest.MonkeyPatch) -> type[TankModel]:
-    """Load the previous release's `model.py` (commit e74907f, kept as a fixture) as a module."""
+    """Load the previous release's `model.py` (v0.2.0, kept as a fixture) as a module."""
     name = "custom_components.hot_water_tank_estimator.previous_release_model"
     source = (
         Path(__file__).parent / "fixtures" / "previous_release_model.txt"
@@ -1527,11 +1527,10 @@ def test_a_state_saved_now_loads_in_the_previous_release(
     assert old.t_avg == pytest.approx(model.t_avg)
     assert old.t_ch == pytest.approx(model.t_ch)
     assert old.heating
-    # The previous release has no `heat` key in its sums; every key it has is equal.
-    current = model.interval_sums.as_dict()
-    previous_sums = old.interval_sums.as_dict()
-    assert "heat" not in previous_sums
-    assert previous_sums == {key: current[key] for key in previous_sums}
+    # v0.2.0 reads the keys added since v0.1.0 and keeps their values.
+    assert old.interval_sums.as_dict() == model.interval_sums.as_dict()
+    assert old.to_dict()["short_runs"] == 1
+    assert old.to_dict()["heat_uncredited"] == pytest.approx(state["heat_uncredited"])
 
 
 # ----- heat outside a run ---------------------------------------------------------------------
@@ -1984,3 +1983,4 @@ def test_a_state_with_humidity_reports_loads_in_the_previous_release(
     old = previous.from_dict(model.options, model.sources, state)
     assert old.t_avg == pytest.approx(model.t_avg)
     assert old.t_ch == pytest.approx(model.t_ch)
+    assert old.to_dict()["humidity_reports"] == state["humidity_reports"]

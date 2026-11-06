@@ -12,10 +12,12 @@ their symbols are those of `docs/model.md`:
 
 - Between two charges the energy balance without the sensor bounds gives
 
-      t_ch_prev - t_true_start = k * loss + share * other + mixed
+      t_ch_prev - t_true_start = k * loss + share * other + mixed - heat
+
+  where `heat` is the known T_avg rise of heat outside runs, which never falls inside a run.
 
   Both equations together are linear in `k`, `share` and `S`, which the fitter solves over the
-  stored intervals. `loss`, `other` and `mixed` are the sums of the whole period from one charge
+  stored intervals. `loss`, `other`, `mixed` and `heat` are the sums of the whole period from one charge
   to the next (the interval before the run plus the run).
 
 A `Calibrator` watches a `TankModel` through the events its inputs return, builds one `Closure`
@@ -64,13 +66,15 @@ SOURCE_LOCKED = "locked"
 
 FORGETTING_FACTOR = 0.95  # weight of an interval relative to the next one
 MIN_INTERVALS = 5  # intervals needed before the closure fit is applied
-MIN_RUN_MINUTES = 15.0  # shorter runs do not mix the tank
 # The ambient sensor never excludes a closure: the model always has an ambient value.
 AMBIENT_SOURCE = "ambient_sensor"
 MAX_UNAVAILABLE_FRACTION = 0.1  # of an interval, for any one source
 QUIET_WINDOW_HOURS = 5.0  # shortest window for a loss estimate
 QUIET_KEEP = 10  # loss estimates from quiet windows that are averaged
 QUIET_MIN_ESTIMATES = 3  # estimates whose mean is held as k by the closure fit
+RESTORE_GAP = timedelta(
+    minutes=10
+)  # a restored window older than this at the first observe closes
 QUIET_SETTLE_HOURS = (
     1.0  # a quiet window opens this long after a run end at the earliest
 )
@@ -89,7 +93,9 @@ EXCLUDED = "excluded"  # see `Closure.reason`
 REASON_NO_CHARGE = "no_charge_temperature"
 REASON_AFTER_NO_CHARGE = "after_no_charge_temperature"
 REASON_AFTER_RESET = "after_manual_reset"
+# Own run shorter than the minimum: no longer set, kept so stored closures still read.
 REASON_SHORT_RUN = "short_run"
+REASON_SHORT_RUN_IN_INTERVAL = "short_run_in_interval"
 REASON_UNAVAILABLE = "source_unavailable"
 
 
@@ -223,6 +229,8 @@ class Closure:
         reason: Why the closure is excluded (or a sensor start is not a closure).
         error: The charge error in K: the model's tank average at the run start minus the true
             one. None when there is no charged temperature.
+        heat: Sum of the T_avg rises of heat outside a heating run over the interval, in K. A
+            stored closure without it reads as 0.
     """
 
     run_start: datetime | None
@@ -245,6 +253,7 @@ class Closure:
     status: str
     reason: str | None = None
     error: float | None = None
+    heat: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         """Return the closure as a JSON-compatible dict."""
@@ -262,6 +271,8 @@ class Closure:
         start = values["run_start"]
         values["run_start"] = None if start is None else datetime.fromisoformat(start)
         values["run_end"] = datetime.fromisoformat(values["run_end"])
+        # Added with the heat outside a run: a closure stored before lacks it.
+        values.setdefault("heat", 0.0)
         return cls(**{name: values[name] for name in _CLOSURE_FIELDS})
 
 
@@ -326,9 +337,10 @@ def fit_closures(
 
     The equation of each closure is
 
-        t_ch_prev - t_charge + E_run / C - mixed = k * loss + share * other + S / C
+        t_ch_prev - t_charge + E_run / C + heat - mixed = k * loss + share * other + S / C
 
-    with the totals over the interval and the run. It is solved by weighted least squares, the
+    with the totals over the interval and the run, and `heat` the known T_avg rise of heat
+    outside runs. It is solved by weighted least squares, the
     newest closure at weight 1 and each older one `forgetting` times the next. A locked
     parameter stays at its value in `in_use` and leaves the unknowns.
 
@@ -361,6 +373,7 @@ def fit_closures(
             closure.t_ch_prev
             - closure.t_charge
             + closure.energy_kwh / capacity
+            + closure.heat
             - closure.mixed
         )
         for name in locked & set(CLOSURE_PARAMETERS):
@@ -465,6 +478,31 @@ class _QuietWindow:
     ambient: float = 0.0  # ambient temperature in use in C, since `since`
     ambient_integral: float = 0.0  # C*s of the ambient in use before `since`
 
+    def as_dict(self) -> dict[str, Any]:
+        """Return the window as a JSON-compatible dict."""
+        return {
+            "start": self.start.isoformat(),
+            "first": self.first,
+            "value": self.value,
+            "since": self.since.isoformat(),
+            "integral": self.integral,
+            "ambient": self.ambient,
+            "ambient_integral": self.ambient_integral,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> _QuietWindow:
+        """Return the window saved by `as_dict`."""
+        return cls(
+            start=datetime.fromisoformat(data["start"]),
+            first=float(data["first"]),
+            value=float(data["value"]),
+            since=datetime.fromisoformat(data["since"]),
+            integral=float(data["integral"]),
+            ambient=float(data["ambient"]),
+            ambient_integral=float(data["ambient_integral"]),
+        )
+
 
 @dataclass
 class Calibrator:
@@ -506,6 +544,11 @@ class Calibrator:
     _last_run_end: datetime | None = field(default=None, repr=False)
     _window: _QuietWindow | None = field(default=None, repr=False)
     _drop: str | None = field(default=None, repr=False)
+    # Set by `restore`: the next `observe` checks the open window for a long downtime.
+    _restored: bool = field(default=False, repr=False)
+    _observed: datetime | None = field(
+        default=None, repr=False
+    )  # time of the last observe
 
     # ----- parameters ---------------------------------------------------------------------
 
@@ -673,6 +716,16 @@ class Calibrator:
             Whether `options` changed, so the caller applies them with `set_options`.
         """
         before = self.options
+        if self._restored:
+            self._restored = False
+            if self._observed is not None and now - self._observed > RESTORE_GAP:
+                # Down for longer than two ticks: the held reading says nothing about the
+                # downtime, so the window ends where it was last updated, and the awaited
+                # first drop (which belongs to the layers before the downtime) is cleared.
+                if self._window is not None:
+                    self._close_window(self._window)
+                    self._window = None
+                self._drop = None
         broke = False
         for event in events:
             broke = self._on_event(event) or broke
@@ -680,6 +733,7 @@ class Calibrator:
         self._track_quiet(model, now, broke=broke)
         self._track_drop(model)
         self._refresh_undo(model, now)
+        self._observed = now
         return self.options != before
 
     def flush(self) -> bool:
@@ -706,6 +760,11 @@ class Calibrator:
                     self._unknown_start = REASON_AFTER_RESET
                 return True
             case EventKind.HEAT:
+                if change.get("outside_run"):
+                    # Heat outside a run changes the layers the width estimate assumes, and it
+                    # sets the quiet-window settle time as a run end does.
+                    self._drop = None
+                    self._last_run_end = event.time
                 lag = change.get("counter_lag_kwh")
                 pending = self._pending
                 if (
@@ -714,6 +773,10 @@ class Calibrator:
                     and change["run_end"] == pending.run_end.isoformat()
                 ):
                     pending.energy_kwh += lag
+                return True
+            case EventKind.SHORT_RUN:
+                # No charge, but the run still sets the quiet-window settle time.
+                self._last_run_end = datetime.fromisoformat(change["run_end"])
                 return True
             case EventKind.DRAW:
                 return True
@@ -767,9 +830,8 @@ class Calibrator:
         run_start = None if start is None else datetime.fromisoformat(start)
         hours = interval["hours"] + run["hours"]
         status, reason = pending.status, pending.reason
-        if status != EXCLUDED and run_start is not None:
-            if (pending.run_end - run_start).total_seconds() < MIN_RUN_MINUTES * 60:
-                status, reason = EXCLUDED, REASON_SHORT_RUN
+        if status != EXCLUDED and change.get("short_runs", 0) > 0:
+            status, reason = EXCLUDED, REASON_SHORT_RUN_IN_INTERVAL
         if status != EXCLUDED and hours > 0:
             source, seconds = max(
                 (
@@ -802,6 +864,7 @@ class Calibrator:
             mixed_run=run["mixed"],
             status=status,
             reason=reason,
+            heat=interval.get("heat", 0.0) + run.get("heat", 0.0),
         )
         error = charge_error(
             closure, closure.startup_kwh, closure.share, closure.loss_coefficient
@@ -1097,6 +1160,11 @@ class Calibrator:
 
     # ----- persistence --------------------------------------------------------------------
 
+    def forget_windows(self) -> None:
+        """Discard the open quiet window and the awaited first drop (their baselines are gone)."""
+        self._window = None
+        self._drop = None
+
     def to_dict(self) -> dict[str, Any]:
         """Return the learned values and stored intervals as a JSON-compatible dict."""
         return {
@@ -1112,6 +1180,9 @@ class Calibrator:
                 None if self._last_run_end is None else self._last_run_end.isoformat()
             ),
             "undo": None if self.undo_record is None else self.undo_record.as_dict(),
+            "quiet_window": None if self._window is None else self._window.as_dict(),
+            "drop": self._drop,
+            "observed": None if self._observed is None else self._observed.isoformat(),
         }
 
     def restore(self, data: Mapping[str, Any]) -> None:
@@ -1138,6 +1209,24 @@ class Calibrator:
             )
             undo = data.get("undo")
             self.undo_record = None if undo is None else UndoRecord.from_dict(undo)
+            try:
+                window = data.get("quiet_window")
+                self._window = (
+                    None if window is None else _QuietWindow.from_dict(window)
+                )
+            except KeyError, TypeError, ValueError:
+                # A damaged window costs only the window, not the calibration.
+                self._window = None
+            drop = data.get("drop")
+            self._drop = drop if drop in ("armed", "hot", "done") else None
+            observed = data.get("observed")
+            try:
+                self._observed = (
+                    None if observed is None else datetime.fromisoformat(observed)
+                )
+            except TypeError, ValueError:
+                self._observed = None
+            self._restored = True
         except (KeyError, TypeError, AttributeError) as err:
             raise ValueError(f"Invalid calibration state: {err}") from err
 
