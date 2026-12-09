@@ -221,7 +221,7 @@ device per entry, so only the rules about devices appearing or disappearing at r
 ## Private data
 
 - `private/installation.md` holds the development installation's entity IDs, calibration evidence and results.
-- `private/history/` holds raw recorder exports. The recorder keeps only 30 days, so export what may be needed as
+- `private/history/` holds raw recorder exports. The recorder keeps only 15 days, so export what may be needed as
   evidence.
 - `private/analysis/` holds analysis scripts and their outputs.
 - Scripts read the Home Assistant token from `%USERPROFILE%\.ha_token` themselves. Never read or print it in a

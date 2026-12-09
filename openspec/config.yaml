@@ -22,7 +22,7 @@ context: |
   uploads custom_components/hot_water_tank_estimator/ to /config/custom_components/ on the live host; a Python
   change needs a Home Assistant restart to load.
 
-  Private data: installation notes, calibration evidence, raw recorder history (the recorder keeps only 30 days)
+  Private data: installation notes, calibration evidence, raw recorder history (the recorder keeps only 15 days)
   and analysis scripts live in the git-ignored private/ folder (private/installation.md, private/history/,
   private/analysis/). Nothing installation-specific (entity IDs, device serials, hostnames, dashboard IDs) may
   enter tracked code, tests, fixtures, examples or docs; fixtures built from private history replace every entity

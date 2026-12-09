@@ -77,3 +77,126 @@ Added 2026-11-04 at the user's request, taken out of `add-tank-insights-and-cont
   3. Add the categories to the manifest in hassfest's key order, with a check in `tests/test_manifest.py`, and add
      them to the packaging spec's "Installable through HACS" requirement (a MODIFIED delta).
   4. Verify with `python scripts/lint.py --hassfest`, and after a push the HACS action no longer warns.
+
+## Soften the step at the sensor tolerance
+
+Added 2026-11-19 at the user's request. Evidence: `private/installation.md`, "Tank sensor crossed the tolerance
+with no draw (2026-11-19 15:42, local time)".
+
+- **Problem.** While the tank sensor reads at least `t_ch - delta` only the lower bound applies; one 0.1 K step below
+  it switches to the thermocline cap `t_avg <= t_s_avg + m`, which at the top of the thermocline sits about a quarter
+  of the tank below `t_ch`. On the development installation that dropped T_avg by 10 K (about 3.3 kWh, 68 L of hot
+  water) in one update with no water drawn. `docs/model.md` ("The tolerance is critical") already names the cliff;
+  the only remedy it offers is a larger tolerance, which moves the cliff and does not remove it.
+- **Direction.** Make the cap continuous across the tolerance, so that a reading just below `t_ch - delta` caps the
+  model only a little and the full linear-thermocline cap applies from some band lower (for example `t_ch - 2 * delta`).
+  Alternatives to compare: limit how far one update may lower `t_avg` when no water was drawn since the last update;
+  or apply the cap only after the reading has stayed below the tolerance for some minutes.
+- **Check.** Backtest the exports in `private/history/` for the charge errors (mean absolute and worst) and for the
+  showers where the cap acted (late detection, missed showers), since the cap is what corrects an undetected shower.
+  A softer cap must not let those through. Also try `sensor_tolerance` 2.0 and 2.5 K as a configuration-only baseline.
+  The raw history of 2026-11-19 was purged before it was exported; that event survives only as the figures in
+  `private/installation.md`, so look for new crossings in the exports from 2026-11-25 on.
+
+## Tank sensor cools faster than the charged temperature
+
+Added 2026-11-19 at the user's request, with the item above. Evidence in the same section of
+`private/installation.md`.
+
+- **Problem.** `t_ch` cools with the learned `k`, but the tank sensor fell faster on the development installation:
+  from +0.6 K above `t_ch` just after a charge to level after about 14 hours and 1.5 K below after 27 hours, about
+  0.2 K/h against 0.145 K/h overnight with no draws, and faster with small draws. Without a charge for about a day the
+  sensor crosses `t_ch - delta` with no real draw, and the cap above fires. Likely causes: the thermocline widening
+  by conduction and mixing between charges, heat lost through the sensor sleeve, and small draws that move the
+  thermocline more than the sharp-layer model says.
+- **Direction.** Look at the sensor-minus-`t_ch` gap against time since the charge over all intervals of the exports.
+  If the drift is steady, learn it (K/h, or a width that grows with time since the charge) and widen the tolerance or
+  the thermocline by it, rather than raising the tolerance for every interval. Check whether the setpoint matters:
+  lower charges (a 50 C setpoint) leave less room between `t_ch` and the thermocline.
+
+## Move the test package and the ruff copy to the target Home Assistant tag
+
+Added 2026-11-26 at the user's request.
+
+- **Why.** `requirements_test.txt` pins `pytest-homeassistant-custom-component==0.13.375`. Its README says since
+  2026-11-03 that the package "is now broken", and 0.13.375 (2026-10-25) is its last release, pinning Home Assistant
+  2026.10.4. The test package now comes from core as `pytest-homeassistant`
+  (`packages/pytest-homeassistant` in home-assistant/core), with versions equal to Home Assistant's (2026.11.1 to
+  2026.11.3 and 2026.12.0b1 on PyPI on 2026-11-26).
+- **Test package.** Replace the pin with the `pytest-homeassistant` release equal to the target Home Assistant
+  version, and update the pin table in `docs/development.md`. Never install both packages together.
+- **ruff.** `pyproject.toml` copies core's ruff sections from the dev branch (fetched 2026-10-31, ruff 0.17.3). Copy
+  them at the target Home Assistant tag instead, with ruff at core's pin from `requirements_test_pre_commit.txt` at
+  that tag, and name the tag in the comment. Refresh both when the target tag moves.
+- **Unblocks.** "Manifest categories, after the next Home Assistant release" above waits for a test package that
+  targets 2026.11; `pytest-homeassistant` 2026.11.x is that package, so its steps can follow this item.
+
+## Brand icon in the style of heatpump-efficiency-integration
+
+Added 2026-12-09 at the user's request.
+
+- **Why.** The author's integrations should look like one family. The icon of `heatpump-efficiency-integration`
+  (in its `custom_components/heatpump_efficiency/brand/`) is a white line drawing (an outdoor unit with a fan ring
+  and an arrow to the upper right) on a green rounded tile. Its `scripts/brand.py` draws it from geometry with the
+  Python standard library only, and a test redraws the 256 px icon and compares it with the committed file.
+- **Now.** `scripts/brand.py` here draws a coloured tank (red top, blue bottom, a dial, heat waves) from the MDI
+  `radiator` and `water-boiler` glyphs, with pillow and svg.path, and writes icon and logo at 256 and 512 px, each
+  with a `dark_` variant.
+- **Direction.** Draw a white tank glyph on a rounded tile with the same corner radius, line width and padding as
+  the efficiency icon; pick the tile colour (the same green, or a colour of its own for the family). Port the
+  generator to the standard library and add the redraw test. Decide whether the `dark_` variants and the logo are
+  still needed, since a white glyph on a solid tile reads on both themes. Update "Brand images" in
+  `docs/development.md` and the pins there.
+
+## Rewrite the README to the README style rules
+
+Added 2026-12-09 at the user's request. A restructure, so it starts with a keep, move or remove table for the user
+to approve.
+
+- **Why.** `README.md` is 602 lines with 25 H2 sections. The style rules aim for at most 150 lines, standard
+  section names in a fixed order (opening, Requirements, Installation, Usage, Configuration, Troubleshooting,
+  Limitations, Removal, Documentation, License), and one home per fact.
+- **Moves to consider.**
+  - The options table (about 30 rows) and the setup fields go to a new `docs/configuration.md`; the README keeps
+    the required options and a link.
+  - "The model in short", "How the estimate updates", "Why the hot water remaining is less than the tank volume",
+    "Calibration" and the diagnostic sensors' detail go to `docs/model.md` or a new page under `docs/`.
+  - The dashboard and automation examples move to a page under `docs/`, or one minimal example stays under Usage.
+  - "Development" becomes a line under Documentation.
+  - "Entities", "Actions", "Repair issues" and "Tuning" are user tasks; decide whether they stay as extra H2s or move
+    under Usage and Troubleshooting.
+- **Conflicts to settle first.** `tests/test_readme.py` requires every config and options field, every entity and
+  every action in `README.md`, plus the headings of the packaging spec, and `AGENTS.md` sends options, entities and
+  tuning to the README. Agree the new home of each, then change the tests, the packaging spec (a MODIFIED delta),
+  `AGENTS.md`, `openspec/config.yaml` and `docs/README.md` with the README in one change.
+- **Check.** Links to the old headings, including any from code, repair issues or `strings.json`.
+
+## Energy remaining sensor
+
+Added 2026-12-09 at the user's request.
+
+- **What.** A sensor in kWh for the energy left in the tank, computed from the model's state, next to Hot water
+  remaining.
+- **Choose the definition.** Two candidates:
+  - usable energy: the tank water litres times `1.163 * (t_ch - T_cold) / 1000`, which matches Hot water remaining
+    and reaches 0 kWh when it does;
+  - stored energy above cold water: `V * 1.163 * (t_avg - T_cold) / 1000`, which includes the lukewarm water below
+    the usable fraction and does not reach 0 kWh when the outlet runs cold.
+
+  The first fits the purpose of the integration; the second could be an attribute. Note the choice and the reason in
+  `docs/model.md`.
+- **Also.** Device class energy storage, state class measurement; a translated name; README entity table (covered by
+  `tests/test_readme.py`); unavailable when Hot water remaining is.
+
+## Current shower flow sensor
+
+Added 2026-12-09 at the user's request.
+
+- **Now.** The flow of the shower in progress exists only as the `flow` attribute of Shower time remaining, with
+  `flow_basis` `current_shower`; with no shower in progress the attribute holds the median flow instead.
+- **What.** A sensor in L/min for the flow of the shower in progress, so it can be graphed and used in automations.
+- **Decide.** Its state with no shower in progress: unknown (recommended, so a graph shows only showers) or 0 L/min.
+  Its window: the same flow the shower minutes use, or the rate over the last minute of water meter readings, which
+  follows a change in flow sooner. Decide whether it is a diagnostic sensor.
+- **Also.** Translated name, README entity table, and a recorder check that it does not write a state on every meter
+  reading when the flow is unchanged.

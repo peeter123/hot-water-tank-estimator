@@ -51,6 +51,6 @@ the same change and group.
   - the deploy mapping and dashboard placement.
 
   Raw recorder exports go to `private/history/<from>_<to>/`, and analysis scripts with their outputs go to
-  `private/analysis/`. The recorder keeps only 30 days, so export history before it is purged when it is needed
+  `private/analysis/`. The recorder keeps only 15 days, so export history before it is purged when it is needed
   as evidence.
 - No line-number citations. Remove superseded text instead of leaving it beside the new text.
