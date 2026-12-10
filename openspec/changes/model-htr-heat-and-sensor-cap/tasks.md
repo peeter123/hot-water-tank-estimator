@@ -110,23 +110,31 @@ Applies to every group:
     chose to accept, and to record the overcounted heat outside runs (a configured or learned share) as a backlog
     follow-up. December is judged again after group 4 and live in group 5.
 
-## 4. Quiet windows after heat outside a run
+## 4. Quiet windows close to a charge
 
-- [ ] 4.1 With the window list of the backtest, check design decision 4 on both exports: list every quiet window with
+- [x] 4.1 With the window list of the backtest, check design decision 4 on both exports: list every quiet window with
   the hours since the last heat outside a run, and whether the windows the new rule removes are the ones with the high
   estimates, and the rest lie in 0.0033-0.0051 per hour. Record in `private/installation.md` (dated). Verify: the
   list and the conclusion are recorded.
-- [ ] 4.2 User review: show the result of 4.1. If it does not support the rule, stop and update this change before
+- [x] 4.2 User review: show the result of 4.1. If it does not support the rule, stop and update this change before
   4.3. Record the decision with its date here. Verify: the decision is recorded.
-- [ ] 4.3 In `calibration.py`, open no quiet window after heat outside a run until the next charge, and end an open
-  window at such heat. The flag is saved with the calibration state (default off). Verify: tests for the scenarios
-  "Settle after heat outside a run", "Night after heat outside a run", "Heat outside a run during a window" and
-  "Next interval without heat outside a run", and a store round trip in both directions.
-- [ ] 4.4 Update "Learning" in `docs/model.md` and the README's calibration text where it names the quiet windows.
+  - 2026-12-10: the result did not support decision 4 (it removes 0 of 37 windows). The user chose rule A: no quiet
+    window opens more than 12 hours after the last charge. Decision 4, the calibration spec and 4.3 are updated.
+- [x] 4.3 In `calibration.py`, open no quiet window more than `QUIET_MAX_HOURS_AFTER_CHARGE = 12` hours (`const.py`)
+  after the last charge, and none while no charge is known; a window that opened in time runs on. The existing rules
+  (1 hour after a run end, heat outside a run) stay. The time of the last charge is saved with the calibration state
+  (default none). The setup fit replays the same rule. Verify: tests for the scenarios "Evening window after a midday
+  charge", "Settle after heat outside a run" (still holds), "Window long after the last charge", "Window that opened
+  in time runs on" and "No charge known", and a store round trip in both directions.
+- [x] 4.4 Update "Learning" in `docs/model.md` and the README's calibration text where it names the quiet windows.
   Verify: `python scripts/lint.py` passes.
-- [ ] 4.5 Backtest both exports at this group's code and record in `private/installation.md` (dated) the quiet-window
+- [x] 4.5 Backtest both exports at this group's code and record in `private/installation.md` (dated) the quiet-window
   estimates, the loss coefficient and the errors, against group 3. Verify: the outputs exist and the summary is
   recorded.
+  - 2026-12-10, user review: accepted. The rule brings the December loss coefficient back to 0.0038, the October
+    value. The free December fit rises (2.86 to 3.05 K with the live parameters), because it runs into a start-up
+    energy of 0; with the start-up energy held at 1.73 to 1.85 kWh, k 0.0038 fits better than 0.0053 (1.82-1.84
+    against 1.89-1.94 K). Record in `private/installation.md`, group 4 section.
 
 ## 5. Live installation
 

@@ -714,8 +714,9 @@ def test_a_simulated_month_recovers_the_parameters() -> None:
 
 
 def quiet_rig() -> Rig:
-    """A charged tank at 57 C with T_ambient 20 C, sensor reading 57.0 C."""
+    """A charged tank at 57 C with T_ambient 20 C, sensor reading 57.0 C, last charged at T0."""
     rig = Rig(sensor_tolerance=1.5)
+    rig.cal.last_charge = T0
     rig.call(T0, "on_tank_sensor", 57.0)
     return rig
 
@@ -745,6 +746,7 @@ def ambient_quiet_rig(first: float) -> Rig:
         ),
         sensor_tolerance=1.5,
     )
+    rig.cal.last_charge = T0
     rig.call(T0, "on_ambient_sensor", first)
     rig.call(T0, "on_tank_sensor", 57.0)
     return rig
@@ -807,6 +809,175 @@ def test_closures_take_precedence_over_fewer_than_three_quiet_windows() -> None:
     rig.draw(T0 + 8 * HOUR, 5.0)
     assert rig.cal.quiet_estimates
     assert rig.cal.options.loss_coefficient == after_fit
+
+
+DAY1 = T0 + timedelta(hours=12)  # 00:00 on 2026-11-01, the day after the rig's start
+
+
+def charged_rig(charge_end: datetime) -> Rig:
+    """A rig whose last charge is a run that ends at `charge_end` (the sensor reads 57.0 C)."""
+    rig = Rig(sensor_tolerance=1.5, outside_heat=True)
+    rig.call(T0, "on_tank_sensor", 57.0)
+    end = rig.run(charge_end - HOUR, 60, 3.0, 57.0)
+    assert end == charge_end
+    assert rig.cal.last_charge == charge_end
+    return rig
+
+
+def test_settle_after_heat_outside_a_run() -> None:
+    """A run charges the tank at 08:00 and heat outside a run comes at 13:00: no window opens before 14:00."""
+    rig = charged_rig(DAY1 + 8 * HOUR)
+    rig.call(DAY1 + 9 * HOUR, "on_tank_sensor", 57.0)
+    assert rig.cal._window is not None  # noqa: SLF001
+    rig.kwh += 0.05
+    rig.call(DAY1 + 13 * HOUR, "on_energy", rig.kwh)
+    assert any(e.change.get("outside_run") for e in rig.model.events)
+    assert rig.cal._window is None  # noqa: SLF001
+    rig.call(DAY1 + 13 * HOUR + 30 * MINUTE, "on_tank_sensor", 57.0)
+    assert rig.cal._window is None  # noqa: SLF001
+    rig.call(DAY1 + 14 * HOUR, "on_tank_sensor", 57.0)
+    assert rig.cal._window is not None  # noqa: SLF001
+    assert rig.cal._window.start == DAY1 + 14 * HOUR  # noqa: SLF001
+
+
+def test_evening_window_after_a_midday_charge() -> None:
+    """A run charges the tank at 13:00 and the tank is quiet from 20:00 to 06:00: a window opens at 20:00 and gives an estimate."""
+    rig = charged_rig(DAY1 + 13 * HOUR)
+    rig.call(DAY1 + 20 * HOUR, "on_tank_sensor", 57.0)
+    window = rig.cal._window  # noqa: SLF001
+    assert window is not None
+    assert window.start == DAY1 + 20 * HOUR  # 7 hours after the charge
+    for hour in range(1, 11):
+        rig.call(DAY1 + (20 + hour) * HOUR, "on_tank_sensor", 57.0 - 1.4 * hour / 10)
+    rig.draw(DAY1 + 30 * HOUR, 5.0)
+    (estimate,) = rig.cal.quiet_estimates
+    assert estimate == pytest.approx(0.0038, abs=0.0003)
+    assert rig.cal.quiet_log[-1].start == DAY1 + 20 * HOUR
+    assert rig.cal.quiet_log[-1].end == DAY1 + 30 * HOUR
+
+
+def test_window_long_after_the_last_charge() -> None:
+    """A run charged the tank at 13:00 and the tank is quiet from 02:00 to 09:00 the next day, 13 hours later: no window."""
+    rig = charged_rig(DAY1 + 13 * HOUR)
+    # The sensor reads below the tolerance until 02:00, so nothing is quiet before.
+    rig.call(DAY1 + 14 * HOUR, "on_tank_sensor", 55.0)
+    rig.call(DAY1 + 26 * HOUR, "on_tank_sensor", 57.0)
+    assert rig.cal._window is None  # noqa: SLF001
+    for hour in range(1, 8):
+        rig.call(DAY1 + (26 + hour) * HOUR, "on_tank_sensor", 57.0 - 1.1 * hour / 7)
+        assert rig.cal._window is None  # noqa: SLF001
+    rig.draw(DAY1 + 33 * HOUR, 5.0)
+    assert rig.cal.quiet_estimates == []
+    assert rig.cal.quiet_log == []
+
+
+def test_window_that_opened_in_time_runs_on() -> None:
+    """A run charged the tank at 13:00 and the tank is quiet from 00:30 to 08:00: the window runs the 7.5 hours."""
+    rig = charged_rig(DAY1 + 13 * HOUR)
+    rig.call(DAY1 + 14 * HOUR, "on_tank_sensor", 55.0)  # not quiet before 00:30
+    rig.call(DAY1 + 24 * HOUR + 30 * MINUTE, "on_tank_sensor", 57.0)
+    window = rig.cal._window  # noqa: SLF001
+    assert window is not None
+    assert window.start == DAY1 + 24 * HOUR + 30 * MINUTE  # 11.5 hours after the charge
+    for step in range(1, 8):
+        rig.call(window.start + step * HOUR, "on_tank_sensor", 57.0 - step / 7.5)
+    assert rig.cal._window is not None  # noqa: SLF001  # 07:30, 18.5 h after the charge: it runs on
+    rig.call(DAY1 + 32 * HOUR, "on_tank_sensor", 56.0)
+    rig.draw(DAY1 + 32 * HOUR, 5.0)
+    (estimate,) = rig.cal.quiet_estimates
+    assert estimate == pytest.approx(0.0037, abs=0.0003)
+    assert rig.cal.quiet_log[-1].hours == pytest.approx(7.5)
+
+
+def test_no_charge_known() -> None:
+    """With no time of a last charge, 8 quiet hours open no window; the next run that charges the tank opens one."""
+    rig = Rig(sensor_tolerance=1.5)
+    rig.call(T0, "on_tank_sensor", 57.0)
+    assert rig.cal.last_charge is None
+    for hour in range(1, 9):
+        rig.call(T0 + hour * HOUR, "on_tank_sensor", 57.0 - 1.1 * hour / 8)
+        assert rig.cal._window is None  # noqa: SLF001
+    rig.draw(T0 + 8 * HOUR, 5.0)
+    assert rig.cal.quiet_estimates == []
+    end = rig.run(T0 + 9 * HOUR, 60, 3.0, 57.0)
+    rig.call(end + HOUR, "on_tank_sensor", 57.0)
+    assert rig.cal.last_charge == end
+    assert rig.cal._window is not None  # noqa: SLF001
+
+
+def test_a_run_without_a_charged_temperature_is_no_charge() -> None:
+    """A run with no flow and return reading does not charge the tank: no charge becomes known."""
+    rig = Rig(sensor_tolerance=1.5)  # no tank sensor reading either
+    rig.run(T0 + HOUR, 60, 3.0, None)
+    assert rig.model.events[-1].kind == EventKind.CHARGE
+    assert rig.model.events[-1].change["charge_temperature"] is None
+    assert rig.cal.last_charge is None
+
+
+def test_store_without_the_time_of_the_last_charge() -> None:
+    """A store saved before the time was kept loads with no charge known and the rest kept; no window opens until a run."""
+    rig = charged_rig(DAY1 + 13 * HOUR)
+    rig.cal.quiet_estimates = [0.004, 0.0042]
+    data = json.loads(json.dumps(rig.cal.to_dict()))
+    assert data["last_charge"] == (DAY1 + 13 * HOUR).isoformat()
+    del data["last_charge"]
+    restored = Calibrator(rig.cal.base)
+    restored.restore(data)
+    assert restored.last_charge is None
+    assert len(restored.closures) == len(rig.cal.closures)
+    assert restored.quiet_estimates == [0.004, 0.0042]
+    # No window opens while the tank is quiet, until a run charges it.
+    rig.cal = restored
+    rig.call(DAY1 + 20 * HOUR, "on_tank_sensor", 57.0)
+    rig.call(DAY1 + 22 * HOUR, "on_tank_sensor", 57.0)
+    assert restored._window is None  # noqa: SLF001
+    end = rig.run(DAY1 + 23 * HOUR, 60, 3.0, 57.0)
+    rig.call(end + HOUR, "on_tank_sensor", 57.0)
+    assert restored.last_charge == end
+    assert restored._window is not None  # noqa: SLF001
+
+
+def test_a_malformed_last_charge_loads_as_no_charge() -> None:
+    """A damaged time costs only the time, not the calibration."""
+    cal = Calibrator(ModelOptions(volume=285.0))
+    cal.values["other_hot_share"] = 0.22
+    cal.sources["other_hot_share"] = "learned"
+    data = cal.to_dict()
+    data["last_charge"] = "not a date"
+    restored = Calibrator(ModelOptions(volume=285.0))
+    restored.restore(data)
+    assert restored.last_charge is None
+    assert restored.values["other_hot_share"] == 0.22
+    data["last_charge"] = 5
+    restored.restore(data)
+    assert restored.last_charge is None
+
+
+def test_a_manual_state_and_a_short_run_are_no_charge() -> None:
+    """A manual `set_state` (a charge event without a run end) and a short run leave the last charge as it was."""
+    rig = charged_rig(DAY1 + 13 * HOUR)
+    events = rig.call(DAY1 + 14 * HOUR, "set_state", 50.0, 57.0)
+    assert any(e.kind == EventKind.CHARGE and "run_end" not in e.change for e in events)
+    assert rig.cal.last_charge == DAY1 + 13 * HOUR
+    events = rig.run(DAY1 + 15 * HOUR, 6, 0.1, 57.0)
+    assert any(e.kind == EventKind.SHORT_RUN for e in rig.model.events)
+    assert rig.cal.last_charge == DAY1 + 13 * HOUR
+
+
+def test_the_last_charge_loads_in_the_previous_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rollback: the previous release ignores the key; the current release reads it back."""
+    previous = _previous_release_calibration(monkeypatch)
+    rig = charged_rig(DAY1 + 13 * HOUR)
+    data = json.loads(json.dumps(rig.cal.to_dict()))
+    old = previous(rig.cal.base)
+    old.restore(data)
+    assert len(old.closures) == len(rig.cal.closures)
+    assert "last_charge" not in old.to_dict()
+    new = Calibrator(rig.cal.base)
+    new.restore(data)
+    assert new.last_charge == DAY1 + 13 * HOUR
 
 
 # ----- thermocline width from the first sensor drop ----------------------------------------
@@ -907,6 +1078,7 @@ def test_only_the_first_observe_after_a_restore_checks_the_gap() -> None:
 def test_a_quiet_window_does_not_open_within_an_hour_after_heat_outside_a_run() -> None:
     """Heat outside a run at 13:00 sets the settle time: no window opens before 14:00."""
     rig = Rig(sensor_tolerance=1.5, outside_heat=True)
+    rig.cal.last_charge = T0
     rig.call(T0, "on_tank_sensor", 57.0)
     rig.kwh += 0.05
     rig.call(T0 + HOUR, "on_energy", rig.kwh)

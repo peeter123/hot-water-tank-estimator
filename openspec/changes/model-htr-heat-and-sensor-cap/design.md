@@ -104,18 +104,35 @@ earlier cap steps used. The rest of the step goes to L.
   same wrong energy loss over time. Requiring the reading to stay below the tolerance for some minutes: rejected,
   because it delays every correction and still steps afterwards.
 
-### 4. No quiet window after heat outside a run until the next charge
+### 4. No quiet window opens more than 12 hours after the last charge
 
-- **Why.** In hour pairs with no water, the sensor fell faster than T_ch by a median of 0.88 K/h with at least 0.2 kWh
-  of HTR, and 0.009 K/h without HTR. The quiet-window estimates from 2026-11-25 ranged up to 0.0077 per hour. The
-  backtest gave the same estimates with the option on (where windows already end at heat outside a run) as with it
-  off, so the high estimates come from windows after the heat, while the mixing goes on. Waiting until the next charge
-  covers that.
-- **Cost.** In the heating season most nights have HTR, so few new estimates come in. k stays at the mean of the last
-  10 estimates (the stored list), which is the October range on the development installation.
-- **Check.** Group 4 lists every quiet window of the exports with the time since the last heat outside a run, and
-  checks that the remaining estimates fall in the October range (0.0033-0.0051). If they do not, the rule goes back to
-  the user before it is built.
+Amended 2026-12-10 at task 4.2 (user decision). The first plan was no quiet window after heat outside a run until the
+next charge. Task 4.1 showed that it removes none of the 37 windows of both exports: the calibrator forgets heat
+outside a run at each charge, and a charge always came between that heat and the next window.
+
+- **Rule.** A quiet window opens only within `QUIET_MAX_HOURS_AFTER_CHARGE = 12` hours after the last charge (the end
+  of a heating run that charged the tank). A window that opened in time runs on until its usual end. The existing
+  rules stay: no window opens within 1 hour after a run end, and with the option on, heat outside a run ends a window
+  and none opens within 1 hour after it. With no charge known (a fresh calibrator, or a store without the time), no
+  window opens until the next charge.
+- **Why.** In the December export, the 6 windows that opened 1 to 9 hours after a charge gave 0.0034-0.0047 per hour,
+  inside the October range, and 5 of the 6 that opened 13 to 41 hours after it gave 0.0061-0.0077 (mean 0.0065). In
+  October the late windows ran 0.0007 higher and stayed in range. HTR before or during a window, the ambient
+  temperature and cap steps showed no pattern. A likely mechanism is the thermocline creeping up towards the sensor as
+  the tank ages after a charge, so the sensor falls faster than the tank loses heat; the data shows the timing, not
+  the mechanism.
+- **Why 12 hours.** 10 and 12 hours remove the same windows in both exports. The threshold is tight: a December window
+  at 13.0 hours gave 0.0077, an October one at 12.4 hours 0.0037. Evening windows after a midday charge open 6 to 9
+  hours after it, so the usual nightly window stays.
+- **Cost.** It removes 14 of 37 windows (8 of 25 in October), and leaves 0.0027-0.0063 per hour (mean 0.0039). Two
+  October estimates stay above 0.0051 (0.0057 and 0.0063), so no rule brings every estimate into that range. The rule
+  rests on one heating-season export; group 5 and later exports check it.
+- **Storage.** The calibration state saves the time of the last charge (default none). A store without it loads with
+  none; a store with it loads in 0.2.0, which ignores the key.
+- **Alternatives considered (task 4.1).** No window within 24 or 48 hours after any heat outside a run: rejected, the
+  high windows sit 35 to 58 hours after such heat, with a charge in between, and it removes in-range windows. No
+  window while the sensor is more than 0.5 K below T_ch: rejected, it leaves a December estimate at 0.0062 and
+  truncates windows, which changes their estimates.
 
 ### 5. Visibility and storage
 
@@ -169,8 +186,10 @@ addresses.
   one HTR night.
 - [A real undetected loss of energy with no water metered, such as a leak past the meter] → It is counted as mixing.
   A leak is outside what the model can see in any case.
-- [Fewer loss estimates in the heating season] → k keeps the stored mean. A recalibration (setup fit) replays the
-  same rule, so it cannot learn k from HTR nights either.
+- [Fewer loss estimates] → The 12-hour rule removes about a third of the windows. k keeps the mean of the stored
+  estimates. A recalibration (setup fit) replays the same rule.
+- [The 12-hour threshold rests on one heating-season export] → The live check and the next exports list the windows
+  with their hours since the charge.
 - [Users without HTR] → Cap steps with no water drawn now keep the energy. In the drift analysis 2 of 20 crossings
   had no water in the hour. Their closures are expected to improve, and the October backtest guards this.
 - [The band delays the full cap] → By about 5 minutes in a shower, while the mixed draw is counted anyway.
@@ -186,12 +205,6 @@ addresses.
    the next charge 0.2.0 may count up to L twice when the sensor reads above T_ch.
 
 ## Open Questions
-
-- Decision 4 may rest on a wrong premise. The group 1 baseline (2026-12-09, `private/installation.md`) found that a
-  charge follows every heat episode outside a run in both exports before any quiet window opens, so the rule would
-  remove no window. The high estimates (0.0061-0.0077 per hour) come from windows that start 13 to 41 hours after
-  the last charge, while windows that start 1 to 9 hours after it stay in the October range. Tasks 4.1 and 4.2 settle
-  this with the user before 4.3 is built.
 
 - Whether the share of counted HTR heat that reaches the tank is stable enough to learn. More HTR intervals answer it,
   without changing this design.

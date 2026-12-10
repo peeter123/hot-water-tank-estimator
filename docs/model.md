@@ -671,8 +671,14 @@ sensor there are no closures, and `k` comes from quiet windows only.
   shower flow is the other: it is the median of recent showers, and one odd shower cannot move a median of ten.
 - **Loss from quiet windows.** A window is a stretch of at least 5 hours with no draw and no heating, in which the
   tank sensor reads within `delta` of `t_ch`. A window opens no earlier than 1 hour after a run end (or after heat
-  outside a run), because the
-  sensor still settles then (windows opened at the run end gave estimates about half of the others). Then
+  outside a run), because the sensor still settles then (windows opened at the run end gave estimates about half of
+  the others). A window opens no later than `QUIET_MAX_HOURS_AFTER_CHARGE = 12` hours after the last charge (the end
+  of a heating run that charged the tank), and not at all while no charge is known; a window that opened in time runs
+  on until it ends. Windows that opened 1 to 9 hours after a charge stayed in the usual range, and windows that opened
+  later gave estimates up to about twice as high: the sensor falls faster than the tank loses heat as the tank ages
+  after a charge, a likely cause being the thermocline creeping up towards the sensor. The data shows the timing, not
+  the mechanism, and 12 hours is tight: 10 and 12 hours remove the same windows, and a window at 13 hours was already
+  high. A run with no charged temperature and a manual `set_tank_state` are not charges for this rule. Then
   `k = rate / (t_mean - t_ambient)`, with the sensor's fall in K/h, its time-weighted mean reading, and the
   time-weighted mean of the ambient temperature in use over the window. The last 10
   windows are averaged. From 3 estimates on their mean is the loss coefficient in use, and the closure fit holds it.
@@ -684,7 +690,8 @@ sensor there are no closures, and `k` comes from quiet windows only.
   applied after 3. A heating run (also a short one) or heat outside a run before that drop cancels the estimate until
   the next charge.
 - **What survives a reload.** The store keeps the open quiet window (its start, first reading, reading in force and
-  its time, the two integrals and the ambient in use) and the first-drop state (armed, seen hot, or done). So saving
+  its time, the two integrals and the ambient in use), the time of the last charge (a store without it loads with no
+  charge known, so no window opens until the next charge) and the first-drop state (armed, seen hot, or done). So saving
   the options in the middle of a night does not lose the window: the first update after the reload integrates the
   held reading over the downtime, and the window still closes on the first draw or heating, which show up as events
   when the sources report again. The long-downtime rule: when the first update after the restore comes more than 10

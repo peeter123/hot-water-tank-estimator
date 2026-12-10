@@ -61,6 +61,8 @@ COUNTER_LAG_SECONDS = 600.0
 MIN_RUN_MINUTES = 15.0
 # Water drawn this long before a cap step can explain the fall of the sensor.
 CAP_DRAW_MINUTES = 30
+# No quiet window opens more than this long after the last charge: later windows fall faster than the loss.
+QUIET_MAX_HOURS_AFTER_CHARGE = 12.0
 
 # Repair issues (design D8): a source that has been out this long, in minutes, raises an issue. The keys
 # are the roles of `setup_fit`. They are not options: the user can only confirm or dismiss an issue.

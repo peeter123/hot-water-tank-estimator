@@ -263,13 +263,19 @@ def test_the_option_to_count_heat_outside_runs_comes_from_the_options_json(
 
 
 def _outside_heat_history(
-    script: ModuleType, pure: SimpleNamespace, heat_kwh: float, sensor: list[float]
+    script: ModuleType,
+    pure: SimpleNamespace,
+    heat_kwh: float,
+    sensor: list[float],
+    *,
+    earlier_charge: bool = False,
 ) -> object:
     """Return a day on a 285 L tank: a quiet morning, heat outside a run, a quiet day, then a run.
 
     The counter rises by `heat_kwh` at 08:00 with the heating sensor off. The tank sensor reads
     `sensor[0]` from 00:00, `sensor[1]` at 08:00, falls linearly to `sensor[2]` at 17:00, and a
-    run follows from 17:00 to 18:00 (3 kWh, flow and return at 55 C).
+    run follows from 17:00 to 18:00 (3 kWh, flow and return at 55 C). With `earlier_charge`, the
+    history starts at 22:00 the evening before with a run that ends at 23:00 (3 kWh, 55 C).
     """
     day = datetime(2026, 10, 1, tzinfo=UTC)
 
@@ -281,25 +287,35 @@ def _outside_heat_history(
         value = sensor[1] + (sensor[2] - sensor[1]) * (hour - 8) / 9
         tank.append((at(hour), f"{value:.3f}"))
     tank.append((at(19), f"{sensor[2]}"))
-    counter = [(at(0), "1000.0"), (at(8), f"{1000.0 + heat_kwh}")]
+    base = 1000.0 + (3.0 if earlier_charge else 0.0)
+    counter = [(at(0), f"{base}"), (at(8), f"{base + heat_kwh}")]
     counter += [
-        (at(17.5), f"{1000.0 + heat_kwh + 1.5}"),
-        (at(17.9), f"{1000.0 + heat_kwh + 3.0}"),
+        (at(17.5), f"{base + heat_kwh + 1.5}"),
+        (at(17.9), f"{base + heat_kwh + 3.0}"),
     ]
     flow = [(at(0), "55.0"), (at(17.8), "55.0")]
+    heating = [(at(0), "off"), (at(17), "on"), (at(18), "off")]
+    start = at(0)
+    if earlier_charge:
+        start = at(-2)
+        tank.insert(0, (at(-2), f"{sensor[0]}"))
+        counter = [
+            (at(-2), "1000.0"),
+            (at(-1.5), "1001.5"),
+            (at(-1.1), "1003.0"),
+            *counter,
+        ]
+        flow.insert(0, (at(-2), "55.0"))
+        flow.insert(1, (at(-1.1), "55.0"))
+        heating = [(at(-2), "on"), (at(-1), "off"), *heating]
     series = [
         pure.setup_fit.Series("tank_temperature", "sensor.tank", "°C", tank),
         pure.setup_fit.Series("dhw_energy", "sensor.energy", "kWh", counter),
-        pure.setup_fit.Series(
-            "dhw_heating",
-            "binary_sensor.heating",
-            None,
-            [(at(0), "off"), (at(17), "on"), (at(18), "off")],
-        ),
+        pure.setup_fit.Series("dhw_heating", "binary_sensor.heating", None, heating),
         pure.setup_fit.Series("flow_temperature", "sensor.flow", "°C", flow),
         pure.setup_fit.Series("return_temperature", "sensor.return", "°C", flow),
     ]
-    return pure.setup_fit.History(at(0), at(20), series)
+    return pure.setup_fit.History(start, at(20), series)
 
 
 def test_a_closure_line_shows_the_heat_outside_runs_of_its_interval() -> None:
@@ -324,12 +340,15 @@ def test_a_closure_line_shows_the_heat_outside_runs_of_its_interval() -> None:
 def test_the_quiet_windows_list_the_hours_since_heat_outside_a_run() -> None:
     """Two windows, the second after heat outside a run at 08:00: it opens 1 h later.
 
-    The first window runs from 00:00 until that heat ends it, the second from 09:00 until the
-    run at 17:00 ends it; both are 8 h or longer, so both are listed.
+    A run charged the tank at 23:00 the evening before. The first window runs from 00:00 until
+    that heat ends it, the second from 09:00 until the run at 17:00 ends it; both are 8 h or
+    longer, and open within 12 h of the charge, so both are listed.
     """
     script = load_script()
     pure = script.load_pure()
-    history = _outside_heat_history(script, pure, 0.1, [55.0, 54.6, 54.0])
+    history = _outside_heat_history(
+        script, pure, 0.1, [55.0, 54.6, 54.0], earlier_charge=True
+    )
     options = pure.model.ModelOptions(
         volume=285.0, sensor_height=0.58, outside_heat=True
     )

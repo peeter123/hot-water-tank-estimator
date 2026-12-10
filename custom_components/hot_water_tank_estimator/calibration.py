@@ -33,6 +33,7 @@ from typing import Any
 
 from .const import (
     COUNTER_LAG_SECONDS,
+    QUIET_MAX_HOURS_AFTER_CHARGE,
     SHOWER_HISTORY,
     SHOWER_MIN_MINUTES,
     WATER_HEAT_CAPACITY_WH,
@@ -564,6 +565,8 @@ class Calibrator:
         undo_record: What the last accepted press changed, None when there is nothing to undo.
         quiet_log: The quiet windows of at least `QUIET_WINDOW_HOURS` that closed, newest last, at
             most `QUIET_LOG_KEEP`. In memory only: it is not saved and not restored.
+        last_charge: The end of the last heating run that charged the tank, None when no charge
+            is known. No quiet window opens more than `QUIET_MAX_HOURS_AFTER_CHARGE` after it.
     """
 
     base: ModelOptions
@@ -578,6 +581,7 @@ class Calibrator:
     width_estimates: list[float] = field(default_factory=list)
     shower_flows: list[float] = field(default_factory=list)
     undo_record: UndoRecord | None = None
+    last_charge: datetime | None = None
     quiet_log: list[QuietRecord] = field(default_factory=list, repr=False)
     # Showers added since this object was made (not saved): a fit tells which are new.
     shower_added: int = field(default=0, repr=False)
@@ -798,6 +802,8 @@ class Calibrator:
                 self._last_outside_heat = None
                 if "run_end" in change:
                     self._last_run_end = datetime.fromisoformat(change["run_end"])
+                    if change["charge_temperature"] is not None:
+                        self.last_charge = self._last_run_end
                     self._on_charge(event)
                     self._drop = (
                         "armed" if change["charge_temperature"] is not None else None
@@ -976,7 +982,10 @@ class Calibrator:
         settled = self._last_run_end is None or now - self._last_run_end >= timedelta(
             hours=QUIET_SETTLE_HOURS
         )
-        if window is None and ok and settled and sensor is not None:
+        charged = self.last_charge is not None and now - self.last_charge <= timedelta(
+            hours=QUIET_MAX_HOURS_AFTER_CHARGE
+        )
+        if window is None and ok and settled and charged and sensor is not None:
             self._window = _QuietWindow(
                 now, sensor, sensor, now, ambient=model.ambient_temperature(now)
             )
@@ -1246,6 +1255,9 @@ class Calibrator:
             "last_run_end": (
                 None if self._last_run_end is None else self._last_run_end.isoformat()
             ),
+            "last_charge": (
+                None if self.last_charge is None else self.last_charge.isoformat()
+            ),
             "undo": None if self.undo_record is None else self.undo_record.as_dict(),
             "quiet_window": None if self._window is None else self._window.as_dict(),
             "drop": self._drop,
@@ -1274,6 +1286,13 @@ class Calibrator:
             self._last_run_end = (
                 None if last_end is None else datetime.fromisoformat(last_end)
             )
+            last_charge = data.get("last_charge")
+            try:
+                self.last_charge = (
+                    None if last_charge is None else datetime.fromisoformat(last_charge)
+                )
+            except TypeError, ValueError:
+                self.last_charge = None
             undo = data.get("undo")
             self.undo_record = None if undo is None else UndoRecord.from_dict(undo)
             try:

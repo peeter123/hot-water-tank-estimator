@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 import json
 import logging
 from pathlib import Path
@@ -1068,8 +1068,11 @@ async def test_options_saved_during_a_quiet_night(hass: HomeAssistant, freezer) 
     """A window opened at 23:00 at 57.0 C survives a save at 02:00 and closes at 07:00 at 55.9 C."""
     rig = await Rig.start(hass, freezer, states={TANK: "57.0"})
     await rig.tick(minutes=13 * 60)  # 23:00
-    # The rig's window opened at the start (10:00). A 1 L draw closes it and opens the scenario's
-    # window at 23:00.
+    # No charge was known until now, so no window is open. A charge at 12:00 is now known (11
+    # hours before), and a 1 L draw opens the scenario's window at 23:00.
+    rig.entry.runtime_data.calibrator.last_charge = datetime(
+        2026, 10, 15, 12, 0, tzinfo=UTC
+    )
     await rig.set(METER, "100.001")
     window = rig.entry.runtime_data.calibrator.to_dict()["quiet_window"]
     assert window is not None

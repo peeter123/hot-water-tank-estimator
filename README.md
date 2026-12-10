@@ -219,7 +219,9 @@ The integration fits its parameters to your tank, so the defaults are only a sta
   was off at the start of the run. This needs an energy counter or a power sensor. The share, the start-up energy and
   the loss coefficient are refitted from the last runs. Each update moves a value by at most a quarter of its range.
 - Quiet nights, with no draw and no heating, give the loss coefficient from the fall of the tank sensor, against the
-  mean ambient temperature of the night.
+  mean ambient temperature of the night. Only a night that starts within 12 hours after the end of a heating run
+  counts, because later the sensor falls faster than the tank loses heat. After an update from an earlier release, no
+  quiet night counts until the next heating run.
 - Adding, removing or replacing the ambient sensor (in the options or in Reconfigure) recalibrates the tank in the
   background after the reload, because the loss coefficient fitted against a sensor is not the one fitted against
   the fixed ambient temperature. The tank average and the charged temperature are kept.

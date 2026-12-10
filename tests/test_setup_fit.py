@@ -162,6 +162,9 @@ def test_the_replay_starts_at_the_first_numeric_tank_reading() -> None:
     assert result.model.t_avg == pytest.approx(42.0, abs=0.5)
 
 
+QUIET_NIGHT_START = datetime(2026, 10, 1, 22, 0, tzinfo=UTC)
+
+
 def quiet_night(ambient: list[tuple[datetime, str]] | None) -> History:
     """A tank sensor that falls from 57.0 to 55.9 C in 8 hours, then drops to 50 C.
 
@@ -192,6 +195,20 @@ def test_the_replay_uses_the_ambient_series_in_the_loss() -> None:
     )
 
 
+def test_the_replay_opens_quiet_windows_only_within_12_hours_of_a_charge() -> None:
+    """The replay applies the same rule as live: no charge known, or one 13 hours before, gives no window."""
+    options = ModelOptions(volume=281.0)
+    for last_charge, windows in (
+        (None, 0),
+        (QUIET_NIGHT_START - timedelta(hours=13), 0),
+        (QUIET_NIGHT_START - timedelta(hours=11), 1),
+    ):
+        cal = Calibrator(options, measures_heat=False)
+        cal.last_charge = last_charge
+        replay(quiet_night(None), options, calibrator=cal)
+        assert len(cal.quiet_estimates) == windows
+
+
 def test_the_replay_uses_the_ambient_series_in_the_quiet_windows() -> None:
     """Ambient readings that average 16 C give 0.1375 / 40.45 = 0.0034, not 0.1375 / 36.45."""
     start = datetime(2026, 10, 1, 22, 0, tzinfo=UTC)
@@ -202,6 +219,7 @@ def test_the_replay_uses_the_ambient_series_in_the_quiet_windows() -> None:
         ("sensor", [(start, "16.0")]),
     ):
         cal = Calibrator(options, measures_heat=False)
+        cal.last_charge = QUIET_NIGHT_START
         replay(quiet_night(ambient), options, calibrator=cal)
         (estimates[name],) = cal.quiet_estimates
     assert estimates["option"] == pytest.approx(0.1375 / 36.45, abs=0.0001)
@@ -214,6 +232,7 @@ def test_the_option_is_used_before_the_first_ambient_reading() -> None:
     options = ModelOptions(volume=281.0)
     late = [(start + timedelta(hours=6), "16.0")]
     cal = Calibrator(options, measures_heat=False)
+    cal.last_charge = QUIET_NIGHT_START
     replay(quiet_night(late), options, calibrator=cal)
     (estimate,) = cal.quiet_estimates
     # 6 hours at the option (20 C) and 2 hours at 16 C average 19.0 C.

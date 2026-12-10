@@ -43,8 +43,9 @@ fixed drift rate cannot be learned: it ranges from 0.02 to 0.3 K/h per interval.
 - **The cap is continuous at the tolerance.** Just below `T_ch - tolerance` the cap acts a little, and it reaches
   the full linear-thermocline cap one tolerance lower (`T_ch - 2 * tolerance`). A 0.1 K step in the reading no longer
   moves the estimate by tens of litres.
-- **Quiet windows skip nights with HTR.** No loss estimate comes from a window that starts after heat outside a run
-  since the last charge, so HTR mixing does not raise the learned loss coefficient.
+- **Quiet windows stay close to a charge.** No quiet window opens more than 12 hours after the last charge, because
+  windows that open later gave loss estimates far above the rest (amended 2026-12-10 after task 4.1; the first plan,
+  no window after heat outside a run until the next charge, removed no window).
 - **Visible state.** The heat below the hot layer is in the diagnostics and is an attribute of "Tank average
   temperature" in kWh. Each sensor-bound event records how much of a cap step was removed and how much was mixing.
 - **Backtest.** `scripts/backtest.py` reports the heat outside runs per closure, the cap steps split into removed and
@@ -65,7 +66,7 @@ None.
   Heat outside a run adds to it, a charge clears it, the standing loss cools it, and the sensor bounds move it. The
   thermocline cap and the cold cap split each step into removed energy and mixing, and the thermocline cap becomes
   continuous at the tolerance.
-- `calibration`: a quiet window does not open after heat outside a heating run until the next charge.
+- `calibration`: a quiet window does not open more than 12 hours after the last charge.
 
 ## Impact
 
