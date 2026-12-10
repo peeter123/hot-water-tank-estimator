@@ -13,49 +13,47 @@ image), so it needs no venv; it does need [uv](https://docs.astral.sh/uv/). Exit
 ```sh
 python scripts/lint.py          # ruff check, ruff format --check, Markdown format, codespell, yamllint, pytest
 python scripts/lint.py --fix    # apply ruff fixes, ruff format and Markdown line-ending fixes, then check
+python scripts/lint.py --hassfest   # the same, plus hassfest
 ```
 
-Home Assistant does not run on native Windows, so the pytest step uses the first of these that applies
-(`pytest_command` in `scripts/lint.py`, shared with the edit hook; the choice is printed):
-1. The remote test runner, when the git-ignored file `private/test-runner.json` exists. Set `HWTE_TEST_RUNNER=off`
-   to skip it.
-2. Windows with a running local Docker engine: the same command runs in the
-   `ghcr.io/astral-sh/uv:0.13.1-python3.14-trixie-slim` container, with the repository mounted and a `hwte-uv-cache`
-   volume for the uv cache. Run `python scripts/lint.py` once after Docker becomes available to warm that cache: the
-   first container run can exceed the edit hook's timeout.
-3. Linux and macOS: pytest runs directly through `uv run`.
-4. Windows without Docker: pytest runs natively with the Home Assistant plugin disabled and prints a warning. Pure
-   Python tests pass; tests that need Home Assistant fail, so lint exits 1.
+Home Assistant does not run on native Windows, so the tests run in a container (`pytest_command` in
+`scripts/lint.py`, shared with the edit hook; the choice is printed):
+- On Windows, always, and on Linux and macOS when the setting below exists: in the
+  `ghcr.io/astral-sh/uv:0.13.1-python3.14-trixie-slim` container on the Docker engine that plain `docker` reaches
+  (the Docker CLI picks the engine from `DOCKER_CONTEXT` or `DOCKER_HOST`, so a remote engine needs no change to the
+  scripts). The checkout is mounted read-only at `/src`; the venv, the caches and the bytecode stay in the
+  container, and the uv cache lives in the named volume `hwte-uv-cache`. Run `python scripts/lint.py` once after the
+  engine is available to warm that cache: the first run can exceed the edit hook's timeout.
+- On Linux and macOS without the setting: pytest runs directly through `uv run`.
 
-A runner that cannot be used (no connection, bad config) is a tool failure: `remote_test.py` exits 255, as ssh does,
-and lint exits `2`. pytest's own exit code 2 (collection errors) stays a finding.
+There is no native Windows fallback: without a Docker engine the tests cannot run there.
 
-## Remote test runner
+**Engine-side path.** A bind mount names a path as the engine sees it. With an engine on this machine that is the
+checkout's own path. With an engine in a VM or on another host it is where that engine sees the checkout (for
+example a shared folder). Put that path on one line in the git-ignored file `private/engine-source.txt`; without the
+file, lint mounts the checkout's own path.
 
-`docker/test-runner/` builds a long-running container for a Docker host such as a NAS. It runs `sshd` (key login only,
-port 2222, non-root user `runner`) and holds the pinned test requirements in `/opt/venv`. On the runner, hassfest runs
-from Home Assistant core at the tag of the `homeassistant` version in the test venv, in a separate venv
-(`/opt/hassfest-venv`) built from the test venv's frozen package set plus the extras hassfest needs (installed as wheels
-only), so its dependencies never change the test environment. `docker/test-runner/README.md` explains deployment and the
-config file.
+**No engine.** When `docker info` fails (engine stopped, wrong context, closed port), lint prints that no Docker
+engine answers and exits `2` (a tool could not be run). pytest's own exit code 2 (collection errors) stays a finding.
+The same holds when the container cannot start (for example the engine-side path does not exist: the checkout is
+mounted with `--mount`, which does not create it) and when the hassfest setup fails (no network, a bad archive): the
+script exits 255 and lint exits `2`, while hassfest finding problems is exit code 1.
 
-`scripts/remote_test.py` (standard library only) copies the files `git ls-files` lists (never `private/` or `.git`)
-into a folder of its own in the container over SSH, runs the command there, removes the folder afterwards, and returns
-the command's exit code. Folders left by an interrupted run are removed after a day:
+## hassfest
 
-```sh
-python scripts/remote_test.py pytest [args]    # default -q
-python scripts/remote_test.py hassfest
-python scripts/remote_test.py shell "cmd; cmd" # the string runs in the remote shell, in the synced folder
-python scripts/lint.py --hassfest              # lint plus hassfest on the runner
-```
+`python scripts/lint.py --hassfest` runs hassfest on the integration after the other checks, in the same container
+image and on the same engine, with `scripts/hassfest_container.py`. That script keeps Home Assistant core in the named
+volume `hwte-hassfest`: the tag archive of the `homeassistant` version that `requirements_test.txt` installs (the tag
+the tests target, see the table below), and a venv of its own built from the frozen package set of the test
+requirements plus the extras hassfest needs at core's pins (installed as wheels only), so its dependencies never
+change the test environment. The volume is rebuilt when
+`requirements_test.txt` changes (about a minute); later runs only validate. The stamp covers `requirements_test.txt`,
+`scripts/hassfest_container.py` and the image's Python, so a change to any of them rebuilds it;
+`docker volume rm hwte-hassfest` resets it by hand.
 
 `scripts/brand.py` draws the images in `brand/` from the MDI `radiator` and `water-boiler` glyphs and writes eight
 files (icon and logo at 256 and 512 px, each with a `dark_` variant). Run it with
 `uv run --with svg.path==7.1 --with pillow==13.0.0 scripts/brand.py <mdi-svg-folder>` (usage in its docstring).
-
-Rebuild the container (`docker compose up -d --build`) after a change to `requirements_test.txt` or the
-Dockerfile.
 
 The Claude Code hook in `.claude/settings.json` runs `scripts/check_on_edit.py` after every Edit or Write. It
 handles each file type differently:
@@ -77,8 +75,8 @@ core integrations:
 | codespell | 2.4.3 | same |
 | yamllint | 1.38.0 | same |
 | Python | 3.14.2 or later | core `pyproject.toml` `requires-python` |
-| hassfest core tag | derived from `requirements_test.txt` | the `homeassistant` version in the test venv |
-| uv image (local Docker and the remote test runner) | `ghcr.io/astral-sh/uv:0.13.1-python3.14-trixie-slim` | `scripts/lint.py` |
+| hassfest core tag | derived from `requirements_test.txt` | the `homeassistant` version in the test requirements |
+| uv image (tests and hassfest in Docker) | `ghcr.io/astral-sh/uv:0.13.1-python3.14-trixie-slim` | `scripts/lint.py` |
 | uv in CI | 0.13.1 | the version of that image, set in `lint.yml` |
 | `actions/checkout`, `actions/setup-python` | v7 | tags (latest majors, 2026-11-03) |
 | `astral-sh/setup-uv` | SHA of v10.3.3 | its README's pin |
@@ -155,7 +153,7 @@ Two workflows in `.github/workflows/` run on every push and pull request:
   integration). The HACS check needs the repository's description, topics and issues, so it fails until the GitHub
   repository has them.
 - `lint.yml` sets up Python (from `.python-version`) and uv (pinned, see the table) and runs `python scripts/lint.py`.
-  On Linux that runs pytest through `uv run` with the pinned `requirements_test.txt`, with no remote runner.
+  On Linux that runs pytest through `uv run` with the pinned `requirements_test.txt`.
 
 Check the workflow files with
 `uvx check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/*.yml`.

@@ -50,10 +50,6 @@ def check_python(path: Path) -> list[str]:
             problems.append(
                 f"tool failure: docker run failed with exit code {code}\n{output[-4000:]}"
             )
-        elif lint.is_remote(cmd) and code == lint.remote_test.RUNNER_FAILED:
-            problems.append(
-                f"tool failure: the remote test runner could not be used\n{output[-4000:]}"
-            )
         elif code:
             problems.append(output[-4000:])
     return problems

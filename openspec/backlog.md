@@ -68,17 +68,16 @@ Added 2026-11-04 at the user's request, taken out of `add-tank-insights-and-cont
   categories". The user chose `"categories": ["climate.water_heaters", "helpers.calculate_value"]` (1-3 values from
   https://contributors.home-assistant.io/core/integrations/categories/).
 - **Why not yet.** hassfest in Home Assistant 2026.10.4, the version the test pin
-  (`pytest-homeassistant-custom-component` 0.13.375) targets and the runner builds hassfest from, rejects the key:
+  (`pytest-homeassistant-custom-component` 0.13.375) targets and `--hassfest` runs, rejects the key:
   "Invalid manifest: not a valid option at 'categories'". The 2026.11 release candidate (2026.11.0b5) and the dev
   branch accept it; CI's `hassfest@master` would too. Home Assistant 2026.10 does not validate the manifest at
   runtime, so the key is harmless for older versions.
 - **Steps, once a Home Assistant release accepts the key and a matching
   `pytest-homeassistant-custom-component` exists:**
   1. Bump the test pin in `requirements_test.txt` and the pin table in `docs/development.md`.
-  2. Rebuild the remote test runner image, so hassfest comes from the new release tag.
-  3. Add the categories to the manifest in hassfest's key order, with a check in `tests/test_manifest.py`, and add
+  2. Add the categories to the manifest in hassfest's key order, with a check in `tests/test_manifest.py`, and add
      them to the packaging spec's "Installable through HACS" requirement (a MODIFIED delta).
-  4. Verify with `python scripts/lint.py --hassfest`, and after a push the HACS action no longer warns.
+  3. Verify with `python scripts/lint.py --hassfest`, and after a push the HACS action no longer warns.
 
 ## Move the test package and the ruff copy to the target Home Assistant tag
 
@@ -182,25 +181,3 @@ Added 2026-12-09 at the user's request, out of the scope of `model-htr-heat-and-
 - **Direction.** Collect more cases, including Sunday runs. The recorder keeps 15 days, so export every two weeks.
   Candidates to test: a run starting inside a draw session (how the closure counts the draws during the run), the
   start-up energy of a run that starts on a freshly cooled bottom, and the shower mix temperature in winter.
-
-## Run the tests on a remote Docker engine instead of the remote test runner
-
-Added 2026-12-10 at the user's request. The remote test runner (`docker/test-runner/`, `scripts/remote_test.py`)
-is no longer deployed on the development machine; a Docker engine in a VM, reached through a Docker context,
-replaces it.
-
-- **Problem.** `scripts/lint.py` picks the remote runner when `private/test-runner.json` exists, and otherwise
-  bind-mounts the Windows checkout path into the uv container. A remote engine cannot resolve that path: it needs
-  the path of the checkout as the engine sees it (a shared folder in the VM). So `python scripts/lint.py` cannot
-  run its pytest step on the development machine, and the full suite has to be started by hand. `--hassfest` still
-  needs the runner. The native Windows fallback is broken as well: with the Home Assistant plugin disabled, the
-  autouse fixture in `tests/conftest.py` asks for `enable_custom_integrations`, so every test errors at setup,
-  against what `docs/development.md` says.
-- **Direction.** Let lint take the engine-side path of the checkout from a git-ignored setting (or an environment
-  variable) and keep the plain `docker` call, so the CLI picks the engine from `DOCKER_CONTEXT`. Run hassfest in a
-  container at the pinned Home Assistant tag on the same engine. Remove `docker/test-runner/`,
-  `scripts/remote_test.py`, the runner branch of `scripts/lint.py` and `scripts/check_on_edit.py`, and their docs
-  (`docs/development.md`, `docs/README.md`), and the runner rebuild step in "Move the test package and the ruff copy
-  to the target Home Assistant tag". Fix or drop the native Windows fallback.
-- **Check.** `python scripts/lint.py` and `python scripts/lint.py --hassfest` run the full suite and hassfest on the
-  engine and exit 0; with no engine answering, lint says so and exits 2.
