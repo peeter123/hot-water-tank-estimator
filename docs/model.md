@@ -54,13 +54,14 @@ reacts only once the cold layer reaches it.
 
 `L` is the energy that is in the tank but is not hot water at `t_ch`: heat that came in low in the tank, below the
 hot layer, and warmed the cold water there a little. It counts in `t_avg`, so the energy balance and the charge
-closure see it, but not in `t_hot`, so the outputs do not show it as hot water. It is 0 after a charge, and heat
-outside a run fills it (see "Heat input"). A draw leaves `L` alone, because water leaves from the top, but it can
-never exceed what the tank holds above the cold water. The sensor rules move `L` into the hot layer when the sensor
-shows that the heat is hot water (see "The tank sensor as a measurement"). `L` is in K of the whole tank in the
-diagnostics state (`heat_below_hot_layer`) and in kWh as the attribute of the tank average sensor (`L * 1.163 * V /
-1000`). `L` has no temperature of its own: no sensor measures the water below the hot layer, so a second zone could not
-be checked.
+closure see it, but not in `t_hot`, so the outputs do not show it as hot water. It is 0 after a charge. Two things
+fill it: heat outside a run (see "Heat input"; only with the option on) and the mixing of a cap step that no drawn
+water explains (see "The tank sensor as a measurement"), the only source without that heat. A draw leaves `L` alone,
+because water leaves from the top, but it can never exceed what the tank holds above the cold water. The sensor rules
+move `L` into the hot layer when the sensor shows that the heat is hot water (see "The tank sensor as a
+measurement"). `L` is in K of the whole tank in the diagnostics state (`heat_below_hot_layer`) and in kWh as the
+attribute of the tank average sensor (`L * 1.163 * V / 1000`). `L` has no temperature of its own: no sensor measures
+the water below the hot layer, so a second zone could not be checked.
 
 Both temperatures cool with standing loss. `t_ch` changes only through loss, charging, heating (where
 `t_ch >= t_avg`) and a sensor reading above it. After every update the model keeps
@@ -256,14 +257,15 @@ thermocline is `w` wide (default 0.35). While heating is not active, with
 | Sensor reading `t_s` | Meaning | Rule |
 |---|---|---|
 | `t_s >= t_ch - delta` | The cold layer is still below the sensor: `f <= h - w / 2` | Lower bound: `t_hot >= t_ch - (h - w / 2) * (t_ch - t_cold)` |
-| in between | The thermocline is at the sensor | Cap: `t_hot <= t_s_avg + m`, below |
+| `t_ch - 2 * delta < t_s < t_ch - delta` | The thermocline is coming to the sensor | Cap: `t_hot <= t_ch - q * (t_ch - (t_s_avg + m))`, a band, below |
+| `t_cold + delta < t_s <= t_ch - 2 * delta` | The thermocline is at the sensor | Cap: `t_hot <= t_s_avg + m`, below |
 | `t_s <= t_cold + delta` | The cold layer has passed the sensor: `f >= h + w / 2` | Cap: `t_hot <= t_ch - (h + w / 2) * (t_ch - t_cold)` |
 | `t_s > t_ch + delta` | Heat the model did not see | `t_ch = t_s`, and `t_hot` rises by the same step, from `L` first, then the credit below |
 
 Raising `t_hot` with `t_ch` keeps `t_ch - t_hot`, so the outputs do not fall when heat arrives. The rules after it
 use the new `t_ch`. With `f_lo = h - w / 2` and `f_hi = h + w / 2`, the lower bound is
 `t_hot >= t_ch - f_lo * (t_ch - t_cold)` and the cold cap is `t_hot <= t_ch - f_hi * (t_ch - t_cold)`. A cap lowers
-`t_avg` by the whole step and leaves `L`. For the reading
+`t_hot` and is split between `t_avg` and `L`, as "A cap removes only what draws explain" below says. For the reading
 in between, the linear model of the thermocline gives
 
 ```text
@@ -274,6 +276,42 @@ t_s_avg = t_ch - f_s * (t_ch - t_cold)
 
 `f_lo` and `f_hi` are limited to 0-1 before use, so the in-between reading spans the limited range and meets the two
 other rules at its ends. When neither is limited, `f_s = h + w / 2 - s * w`.
+
+The cap grows over one tolerance below `t_ch - delta`, with
+
+```text
+q   = ((t_ch - delta) - t_s) / delta, limited to 0-1
+cap = t_ch - q * (t_ch - (t_s_avg + m))
+```
+
+so it is `t_ch` (it never binds) at `t_s = t_ch - delta`, and the linear cap `t_s_avg + m` from
+`t_s = t_ch - 2 * delta` down (with `delta = 0` the band has no width and `q` is 1). Example: `t_ch` 57 C,
+`t_cold` 14 C, `h` 0.5, `w` 0.35, `m` 2 K and `delta` 1.5 K, the sensor at 54.75 C:
+`q` is 0.5, the linear cap is 44.2 C and the cap 57 - 0.5 * 12.8 = 50.6 C.
+A reading 0.1 K lower moves the cap by 0.1 / `delta` of the distance from `t_ch` to the linear cap, under 1 K here
+(49.7 C at 54.65 C), not by the whole 12.8 K.
+
+- **A cap removes only what draws explain.** The sensor falls with the mixing in the tank as well as with water
+  drawn, but only drawn water takes energy out. A cap step lowers `t_hot` by `x`. The model keeps the water drawn in
+  the last 30 minutes (`CAP_DRAW_MINUTES`), each draw with its remaining capacity: `dv * (t_ch - t_cold) / V`, the
+  most the litres can take (hot water at `t_ch` out, cold water in), less the drop the model applied for them (a
+  mixed draw leaves `dv * (t_ch - t_mix) / V`, other draws the share `1 - s`). `D` is their sum. `t_avg` falls by
+  `min(x, D)`, that capacity is taken off the draws, oldest first, and the rest `x - min(x, D)` goes to `L`: the hot
+  layer shrank, the energy stayed in the tank. The sensor-bound event records `removed` and `mixed` (K). Example:
+  `t_ch` 57 C, `t_avg` 41 C, `L` 0 K and a cap of 39.1 C on a 285 L tank. With no water drawn, `t_avg` stays 41 C and
+  `L` becomes 1.9 K (0 K removed, 1.9 K mixed). After 12 L of other draws at a share of 0.2, `D` is
+  12 * 0.8 * 43 / 285 = 1.45 K, `t_avg` becomes 39.6 C and `L` 0.5 K. A further 1 K step with no new water then goes
+  wholly to `L`, because those 12 L are used up. A charge or a manual set of the tank clears the list. The list is
+  not saved: after a restart it is empty, so a cap in the first 30 minutes puts the whole step in `L`. A tank at
+  `t_avg = t_ch` has no `L` (the bounds), so a cap step on a just charged tank keeps nothing of the mixed part, and the
+  next draw lets the cap act.
+- **Why 30 minutes.** The sensor follows a draw within minutes: in recorded history a 12 L draw ended 4 minutes before
+  the sensor crossed the cap, and in a shower the sensor fell 4 K within 12 minutes of the start. 30 minutes covers a
+  long shower and the sensor's lag. On two history exports, windows of 15, 30 and 60 minutes changed the mean charge
+  error by at most about 0.1 K, so the window is chosen by the sensor's lag after a draw, not by the backtest. Capacity
+  kept since the last charge was rejected: other draws leave 0.8 of each litre's capacity, so about 12 K a day would
+  pile up and no fall of the sensor would ever count as mixing. A rule of "no water since the last step" was rejected
+  as well: a single small draw would then license a removal of 10 K.
 
 - **The heat below the hot layer.** Heat outside a run can warm the water above the coil to `t_ch` over hours, so the
   sensor then reads at `t_ch` (lower bound) or above `t_ch + delta` (raise). That shows that the heat in `L` is hot
@@ -299,18 +337,19 @@ other rules at its ends. When neither is limited, `f_s = h + w / 2 - s * w`.
   outside a run came in recently, which needs an arbitrary window and hides unmetered heat that comes at the same time.
   When metered and unmetered heat come at once, the raise adds less than the unmetered heat; the sensor bounds correct
   it at the next draw.
-- **The tolerance is critical.** A reading just below `t_ch - delta` caps `t_avg` near the top of the thermocline
-  (about 12.5 K below `t_ch` with the defaults), while one just above it only sets the lower bound. A tank sensor that
-  reads more than `delta` below the flow and return charge right after a run, or that cools faster than the tank,
-  therefore drops the estimate by about a quarter of the tank at once. If the sensor sits below the charged
-  temperature after a run, raise the tolerance until the sensor reads within it right after a run.
+- **The band and the split soften the tolerance.** Without them a reading just below `t_ch - delta` capped `t_hot`
+  near the top of the thermocline (about 12.5 K below `t_ch` with the defaults) and took that energy out of the
+  tank. A sensor that reads a little more than `delta` below the charge right after a run, or that cools faster than
+  the tank, now moves the cap by about 0.1 / `delta` of that distance per 0.1 K, and with no water drawn the energy
+  stays in `L`. A tank sensor that sits well below the charged temperature after every run still keeps the hot water
+  low, so check the sensor height and raise the tolerance until the sensor reads within it right after a run.
 
 - **The lower bound** corrects overcounted small draws and keeps the model from emptying while the sensor still reads
   hot. A 141 L shower at a cold fraction of about 0.31 left the sensor unchanged, which is within `h - w / 2 = 0.325`.
 - **The in-between reading is only an upper cap, never a raise.** In a long drain the linear reading fits the start
   and then reads too warm, because the thermocline widens during a long draw. Raising the model towards it would show
-  water that is not there. As a cap it only pulls the model down when draws went uncounted, such as a shower that was
-  not detected.
+  water that is not there. As a cap it pulls the hot layer down when draws went uncounted, such as a shower that was
+  not detected, and when the water drawn explains the step it takes the energy out of `t_avg` too.
 - **The margin** lets the energy balance smooth sensor noise and steps of 0.1 K. 2 K is about the sensor's change for
   20 L of shower in the thermocline.
 - **The default `w = 0.35`** is a generic starting value, and the setup fit replaces it. The evidence of the
@@ -783,8 +822,9 @@ and the totals give the litres drawn, counted as mixed and reclassified, per opt
 Each closure line also shows, from the replay with the options as given:
 - `heat K`: the T_avg rise of the heat outside heating runs in the closure's interval (the closure's stored heat),
   `-` when there was none;
-- `caps` and `cap K`: the cap steps of the tank sensor in the interval (the thermocline cap and the cold cap, one step
-  per sensor-bound event) and the K they lowered T_avg (a raise of T_ch and a cap never share an event).
+- `caps`, `removed` and `mixed`: the cap steps of the tank sensor in the interval (the thermocline cap and the cold
+  cap, one step per sensor-bound event), the K of them that lowered T_avg (water the draws explain) and the K that
+  went to L (mixing). Both are the model's own split, from the events.
   The interval runs from the previous closure's run end to this one's.
 
 A list of quiet windows follows the closures: the windows of at least 5 hours that closed during the setup fit's

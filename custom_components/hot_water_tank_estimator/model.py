@@ -27,6 +27,7 @@ from typing import Any
 
 from .classification import ClassifierOptions, DrawClassifier
 from .const import (
+    CAP_DRAW_MINUTES,
     CHARGE_WINDOW_SECONDS,
     COUNTER_LAG_SECONDS,
     DEFAULT_AMBIENT_FALLBACK,
@@ -64,6 +65,8 @@ from .const import (
 )
 
 STATE_VERSION = 1
+
+_CAP_RULES = frozenset({"thermocline_cap", "cold_cap"})
 
 # Flow and return readings are kept this long: the counter timeout (10 min) is found late, and
 # the charge window (2 min) lies before the last counter increase, so keep 10 + 2 min plus margin.
@@ -456,6 +459,9 @@ class TankModel:
         # A counter-timeout end is found late, and these are replayed after its charge.
         self._draw_log: list[tuple[datetime, float, str]] = []
         self._replaying = False
+        # The water drawn in the last CAP_DRAW_MINUTES, oldest first: [time, remaining capacity
+        # in K]. A cap step uses it up. Kept in memory only: it starts empty after a restart.
+        self._draw_capacity: list[list[Any]] = []
 
         self._sums = IntervalSums()
         self._last_charge_temp: float | None = None
@@ -735,6 +741,7 @@ class TankModel:
             self.t_avg = t_avg
         if not keep_heat_below:
             self.heat_below = 0.0
+            self._draw_capacity.clear()
         self._clamp()
         self._bal_avg, self._bal_ch = self.t_avg, self.t_ch
         self._reset_interval(now)
@@ -1254,6 +1261,7 @@ class TankModel:
             if mixed
             else self._other_drop(dv, self._bal_ch)
         )
+        self._note_capacity(now, self._full_drop(dv, self.t_ch) - drop)
         self.t_avg -= drop
         self._bal_avg -= bal_drop
         if mixed:
@@ -1271,6 +1279,11 @@ class TankModel:
         if dv <= 0:
             return []
         before = self._temps()
+        self._prune_capacity(now)
+        self._take_capacity(
+            self._mixed_drop(dv, self.t_ch) - self._other_drop(dv, self.t_ch),
+            newest_first=True,
+        )
         self.t_avg -= self._mixed_drop(dv, self.t_ch) - self._other_drop(dv, self.t_ch)
         self._bal_avg -= self._mixed_drop(dv, self._bal_ch) - self._other_drop(
             dv, self._bal_ch
@@ -1281,6 +1294,47 @@ class TankModel:
         if self._heating:
             self._draw_log.append((now, dv, "reclass"))
         return [self._record(now, EventKind.DRAW, {"reclassified_litres": dv}, before)]
+
+    def _full_drop(self, dv: float, t_ch: float) -> float:
+        """Return the most `dv` litres can take in K: hot water at t_ch out, cold water in."""
+        return dv * max(0.0, t_ch - self.t_cold) / self.options.volume
+
+    def _prune_capacity(self, now: datetime) -> None:
+        """Forget the water drawn more than CAP_DRAW_MINUTES before `now`."""
+        limit = now - timedelta(minutes=CAP_DRAW_MINUTES)
+        self._draw_capacity = [c for c in self._draw_capacity if c[0] >= limit]
+
+    def _note_capacity(self, now: datetime, capacity: float) -> None:
+        """Keep a draw's remaining capacity in K: what its drop left of `_full_drop`."""
+        self._prune_capacity(now)
+        if capacity > 1e-12:
+            self._draw_capacity.append([now, capacity])
+
+    def _take_capacity(self, amount: float, *, newest_first: bool = False) -> float:
+        """Use up `amount` K of the remaining capacities, oldest first, and return what was used."""
+        used = 0.0
+        for entry in (
+            reversed(self._draw_capacity) if newest_first else self._draw_capacity
+        ):
+            step = min(entry[1], amount - used)
+            entry[1] -= step
+            used += step
+            if used >= amount:
+                break
+        self._draw_capacity = [c for c in self._draw_capacity if c[1] > 1e-12]
+        return used
+
+    def _cap_step(self, now: datetime, step: float) -> tuple[float, float]:
+        """Lower T_hot by `step` K: T_avg falls by what recent draws can explain, L takes the rest.
+
+        Returns:
+            The K removed from T_avg and the K mixed into L.
+        """
+        self._prune_capacity(now)
+        removed = self._take_capacity(step)
+        self.t_avg -= removed
+        self.heat_below += step - removed
+        return removed, step - removed
 
     def _mixed_drop(self, dv: float, t_ch: float) -> float:
         """Return the drop of a mixed draw in K: dv * (min(t_mix, t_ch) - t_cold) / V."""
@@ -1412,6 +1466,8 @@ class TankModel:
         before = self._temps()
         rules: list[str] = []
         from_below = 0.0
+        removed = mixed = 0.0
+        l_before_caps = self.heat_below
         if t_s > self.t_ch + delta:
             # T_ch to the sensor, T_hot by the same step. The rise comes first from L (heat
             # outside a run that proves to be hot water), then from the metered heat of short
@@ -1447,8 +1503,9 @@ class TankModel:
                 # The cold layer has passed the sensor: f >= f_hi.
                 cap = self.t_ch - f_hi * span
                 if self.t_hot > cap:
-                    # Group 3 splits the step between T_avg and L.
-                    self.t_avg -= self.t_hot - cap
+                    step_removed, step_mixed = self._cap_step(now, self.t_hot - cap)
+                    removed += step_removed
+                    mixed += step_mixed
                     rules.append("cold_cap")
             else:
                 # The thermocline is at the sensor: s = (t_s - t_cold) / (t_ch - t_cold),
@@ -1456,9 +1513,14 @@ class TankModel:
                 s = (t_s - self.t_cold) / span
                 f_s = f_hi - s * (f_hi - f_lo)
                 t_s_avg = self.t_ch - f_s * span
-                cap = t_s_avg + o.sensor_margin
+                # q grows from 0 at t_ch - tolerance to 1 at t_ch - 2 * tolerance, so the cap
+                # moves smoothly from t_ch to the linear cap.
+                q = _clamp01(((self.t_ch - delta) - t_s) / delta) if delta > 0 else 1.0
+                cap = self.t_ch - q * (self.t_ch - (t_s_avg + o.sensor_margin))
                 if self.t_hot > cap:
-                    self.t_avg -= self.t_hot - cap
+                    step_removed, step_mixed = self._cap_step(now, self.t_hot - cap)
+                    removed += step_removed
+                    mixed += step_mixed
                     rules.append("thermocline_cap")
         self._clamp()
         if not rules:
@@ -1466,6 +1528,11 @@ class TankModel:
         change: dict[str, Any] = {"rules": rules, "sensor": t_s}
         if from_below > 0:
             change["from_below"] = from_below
+        if _CAP_RULES.intersection(rules):
+            # A tank whose T_avg is at T_ch holds no heat below the hot layer: the clamp then
+            # keeps nothing of the mixed part, and the event records what stayed in L.
+            change["removed"] = removed
+            change["mixed"] = max(0.0, min(mixed, self.heat_below - l_before_caps))
         return [self._record(now, EventKind.SENSOR_BOUND, change, before)]
 
     # ----- heating runs -------------------------------------------------------------------
@@ -1591,6 +1658,7 @@ class TankModel:
             return [*events, self._record(now, EventKind.CHARGE, change, before)]
         self.t_avg = self.t_ch = self._bal_avg = self._bal_ch = charge
         self.heat_below = 0.0
+        self._draw_capacity.clear()
         self._clamp()
         self._last_reset = now
         self._reset_interval(now)

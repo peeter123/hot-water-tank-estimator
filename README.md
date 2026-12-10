@@ -120,7 +120,7 @@ entry and keeps the model state (the tank average, the charged temperature and t
 | Tank and temperatures | Usable fraction | 0.85 | Fraction of the tank that can be drawn before the outlet runs cold. Learned from the button. |
 | Tank and temperatures | Shower mix temperature | 38 C | The temperature of your shower water. |
 | Tank and temperatures | Maximum temperature | 95 C | The highest temperature the model accepts. |
-| Tank and temperatures | Sensor tolerance | 1.5 K | How far below the charged temperature the sensor may read before the cold layer counts as reached. |
+| Tank and temperatures | Sensor tolerance | 1.5 K | How far below the charged temperature the sensor may read before the cold layer counts as reached. The cap on the hot water grows over one more tolerance below that. |
 | Tank and temperatures | Sensor margin | 2 K | How far the tank average may stay above the value the sensor gives. |
 | Tank and temperatures | Ambient temperature | 20 C | The temperature around the tank, for the standing loss. Used without an ambient sensor, and when the sensor has been unavailable longer than the fallback time. |
 | Tank and temperatures | Ambient sensor fallback time | 3 h | How long the last ambient sensor reading stays in use after the sensor becomes unavailable, 0-24. |
@@ -156,7 +156,7 @@ Each tank has one device with these entities. All names are translated.
 | Charge level | % | The usable tank compared with the last charge. |
 | Shower time remaining | min | Shower water divided by the shower flow. During a shower it uses that shower's own flow. Attributes: `flow` (L/min), `flow_basis` (`current_shower` or `median`), and `minutes_low` and `minutes_high` (the minutes at the highest and the lowest flow of the last showers). |
 | Charged temperature | C | The temperature of the hot layer. |
-| Tank average temperature | C | The estimated average temperature of the tank, which is its energy. Attribute: `heat_below_hot_layer` (kWh), the part of that energy that is heat low in the tank and not hot water yet, which fills with heat outside heating runs and counts as hot water once the tank sensor or the next charge shows it, or when the heat itself lifts the tank average to the charged temperature. The diagnostics show the same value in K of the whole tank. |
+| Tank average temperature | C | The estimated average temperature of the tank, which is its energy. Attribute: `heat_below_hot_layer` (kWh), the part of that energy that is heat low in the tank and not hot water yet, which fills with heat outside heating runs (when that option is on) and with the mixing of the thermocline that the tank sensor shows while no water is drawn, and counts as hot water once the tank sensor or the next charge shows it, or when the heat itself lifts the tank average to the charged temperature. The diagnostics show the same value in K of the whole tank. |
 | Cold water temperature | C | The cold water temperature in use: the sensor, or the seasonal curve. |
 | Heat loss | W | The standing heat loss of the tank: the loss coefficient times the tank's heat capacity times the excess of the tank average over the ambient temperature in use. 0 W at or below the ambient temperature. |
 | Shower detected | | On while a shower or bath is in progress: from a humidity rise (or a draw in a still humid bathroom or while no humidity sensor reports, or a long draw without humidity sensor) until the shower end time (5 min) after the water stops. It is off while the bathroom only still counts as humid. Unavailable when there are no humidity sensors and the long draw rule is off. |
@@ -319,7 +319,8 @@ The tank is a hot layer above a cold one, with a thermocline between them:
   so every litre in between counts as mixed water;
 - the standing loss slowly cools the tank;
 - the tank sensor at its height gives a bound: once the cold layer reaches it, the estimate cannot show more water
-  than the sensor allows;
+  than the sensor allows. When the sensor falls with no water drawn in the last 30 minutes, the hot water shrinks but
+  the energy stays in the tank for the next charge;
 - the usable fraction of the tank is what can be drawn before the outlet runs lukewarm.
 
 Every formula, unit, default and the reason for it is in [docs/model.md](docs/model.md).
@@ -409,6 +410,10 @@ with the fitted ones. The usage, all arguments and what the numbers mean are in
   action, or set the values in the options.
 - **Hot water remaining is always lower than the tank volume:** this is the usable fraction, see above.
 - **A steady error after each charge:** check the sensor height, then the tank volume.
+- **The hot water drops while no water is drawn:** the tank sensor fell below the charged temperature, for example
+  from heat pump heat low in the tank mixing the water. The hot water shrinks, but the energy stays in the tank for
+  the next charge. If the sensor reads a little below the charged temperature after every run, raise the Sensor
+  tolerance until it reads within it right after a run.
 - **Shower detected is unavailable:** there is no humidity sensor and the long draw rule is off. Add a sensor or set
   a long draw duration in the options.
 - **A shower is not detected:** lower the humidity rise or, without a humidity sensor, the long draw duration;

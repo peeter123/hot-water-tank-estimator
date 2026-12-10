@@ -181,3 +181,18 @@ Added 2026-12-09 at the user's request, out of the scope of `model-htr-heat-and-
 - **Direction.** Collect more cases, including Sunday runs. The recorder keeps 15 days, so export every two weeks.
   Candidates to test: a run starting inside a draw session (how the closure counts the draws during the run), the
   start-up energy of a run that starts on a freshly cooled bottom, and the shower mix temperature in winter.
+- **2026-12-10.** In the group 3 backtest of `model-htr-heat-and-sensor-cap`, two such closures decided the December
+  comparison: group 2's spurious cap steps had cancelled part of their positive error, and group 3 removed those steps.
+
+## Share of heat outside runs that reaches the tank
+
+Added 2026-12-10 at the user's request, as the follow-up of `model-htr-heat-and-sensor-cap` group 3. Evidence in
+`private/installation.md`, group 3 section.
+
+- **Problem.** The energy counter overstates the heat outside runs that reaches the tank by about 18 % (design
+  decision 6 of that change). Group 3 keeps that heat in the tank, so the closures after HTR nights end warm. On the
+  development installation, with its learned parameters, the HTR night with 11 K of heat ends at +3.04 K, and at
+  +1.18 K when that heat is scaled to 0.82.
+- **Direction.** A configured or learned share for the heat outside runs, learned from the closures after HTR
+  intervals once enough exist. Weigh the few HTR nights against the risk of fitting noise.
+- **Check.** Backtest closures after HTR move towards 0 without a rise in October.

@@ -59,6 +59,8 @@ DETECTOR_HOLD_SECONDS = (
 COUNTER_LAG_SECONDS = 600.0
 # A heating run shorter than this does not mix the tank: it adds its heat but does not charge.
 MIN_RUN_MINUTES = 15.0
+# Water drawn this long before a cap step can explain the fall of the sensor.
+CAP_DRAW_MINUTES = 30
 
 # Repair issues (design D8): a source that has been out this long, in minutes, raises an issue. The keys
 # are the roles of `setup_fit`. They are not options: the user can only confirm or dismiss an issue.

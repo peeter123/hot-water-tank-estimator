@@ -76,27 +76,39 @@ Applies to every group:
 
 ## 3. Cap steps: split and band
 
-- [ ] 3.1 Add the draw capacity: the model keeps the water drawn in the last 30 minutes (constant
+- [x] 3.1 Add the draw capacity: the model keeps the water drawn in the last 30 minutes (constant
   `CAP_DRAW_MINUTES = 30` in `const.py`) with each draw's remaining capacity, `dV * (T_ch - T_cold) / V` less the drop
   applied for it. A cap step lowers T_avg by at most the capacity, uses it up, and adds the rest to L. The event
   records `removed` and `mixed`. Verify: tests for the scenarios "Sensor falls with no water drawn", "Small draw
   before the sensor falls", "Capacity used by an earlier step" and "Tank emptied past the sensor".
-- [ ] 3.2 Make the thermocline cap continuous with q over one tolerance below `T_ch - tolerance`. Verify: tests for
+- [x] 3.2 Make the thermocline cap continuous with q over one tolerance below `T_ch - tolerance`. Verify: tests for
   the scenarios "Sensor falling during a long shower", "Model below the sensor reading", "Sensor just past the
   tolerance" and "Sensor reading one step lower".
-- [ ] 3.3 Split the cap columns of `scripts/backtest.py` into K removed and K mixed. Verify: a test whose cap step
+- [x] 3.3 Split the cap columns of `scripts/backtest.py` into K removed and K mixed. Verify: a test whose cap step
   comes from a model replay (not from synthetic events, so the split is the model's) shows 1.9 K mixed and 0 K
   removed for a step with no water drawn.
-- [ ] 3.4 Update the docs: `docs/model.md` "The tank sensor as a measurement" (the band, the split, the 30 minutes
+- [x] 3.4 Update the docs: `docs/model.md` "The tank sensor as a measurement" (the band, the split, the 30 minutes
   with their evidence, and the removed text on the tolerance as the only remedy), and any README text on the cap
   (troubleshooting, "How the estimate updates"). Verify: `python scripts/lint.py` passes.
-- [ ] 3.5 Backtest both exports with a draw window of 15, 30 and 60 minutes, by a script in `private/analysis/` that
+- [x] 3.5 Backtest both exports with a draw window of 15, 30 and 60 minutes, by a script in `private/analysis/` that
   sets the constant before the replay. Record in `private/installation.md` (dated) a table of the mean and worst
   errors, given and fitted, against the group 1 baseline and group 2, and the closures after heat outside runs.
   Verify: the outputs exist and the table is recorded.
-- [ ] 3.6 User review: show the table of 3.5 against the acceptance of design decision 6. Record the user's decision
+- [x] 3.6 User review: show the table of 3.5 against the acceptance of design decision 6. Record the user's decision
   on the draw window and the band with its date here. If the user picks another window, change the constant, its
   docs and tests in this group. Verify: the decision is recorded, and lint and tests pass.
+  - 2026-12-10, user review (round 1): not accepted; the user chose to stop and rethink the band or the split
+    before committing group 3. The draw window (15, 30 or 60 minutes) is not decided yet. Settled the same day: a cap
+    step on a fully charged tank (T_avg = T_ch, no water drawn since) keeps no mixing, because L is 0 at T_ch; the cap
+    applies at the next draw. It occurred 0 times in both exports and cannot change T_avg.
+  - 2026-12-10, user review (round 2): accepted with a draw window of 30 minutes and the band of one tolerance.
+    Basis (`private/installation.md`, group 3 section): decision 6 was amended to judge with the live installation's
+    learned parameters. On that basis October meets both guards (+0.02 K given, +0.07 K fitted), and December rises
+    (1.62 to 2.20 K given; 1.94 to 2.05 K with the heat outside runs scaled to 0.82). The rise comes from three
+    closures. The HTR night of 2026-12-04 improves once the overcount is taken out (-2.86 to +1.18 K at 0.82), and
+    two runs that started during a shower got worse; they belong to the open backlog item on that error. The user
+    chose to accept, and to record the overcounted heat outside runs (a configured or learned share) as a backlog
+    follow-up. December is judged again after group 4 and live in group 5.
 
 ## 4. Quiet windows after heat outside a run
 

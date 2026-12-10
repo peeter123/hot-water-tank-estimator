@@ -1216,8 +1216,9 @@ def test_sensor_still_hot() -> None:
 def test_a_sensor_below_the_threshold_is_accepted() -> None:
     """A sensor reading well under T_ch does not reject the press."""
     rig = Rig(t_avg=57.0, loss_coefficient=0.0, cold_mean=14.0)
-    rig.call(T0 + MINUTE, "on_tank_sensor", 30.0)
     finish_draw(rig, T0 + 7 * MINUTE, 0.6)
+    # T_hot (31 C) is under the thermocline cap for this reading (35.6 C): no cap step acts.
+    rig.call(T0 + 8 * MINUTE, "on_tank_sensor", 30.0)
     assert press(rig, T0 + 12 * MINUTE).accepted
 
 

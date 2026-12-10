@@ -150,6 +150,16 @@ that bias raises the December given mean, so task 3.6 also judges them against t
 without HTR and in the fitted column. The user chose on 2026-12-10 to judge the overshoot of group 2 (+1.7 to +4.0 K
 given) on the combined table of group 3.
 
+Amended 2026-12-10, after the group 3 review (user decision): the "given" column replays with the default start-up
+energy of 0, so every given error carries about +S/C (+5 K on the development installation), and a change that makes
+T_avg at the run start more accurate looks worse there. From group 3 on, the acceptance judges the given column with
+the parameters the live installation uses (its learned start-up energy, other-draws hot share, loss coefficient,
+thermocline width and usable fraction, read from its entities), at the code of the group before and of the group
+under review. On that basis the closures after HTR should move towards 0, the December mean should not rise, and the
+October mean should not rise by more than 0.1 K. The fitted column keeps its October guard of 0.1 K. The December
+fitted error is judged again after group 4, because its fit is held by the drifted loss coefficient that group 4
+addresses.
+
 ## Risks / Trade-offs
 
 - [The counter overstates the HTR heat by about 18 %] → The model ends a little warm after HTR nights (about +2 K

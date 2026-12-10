@@ -343,29 +343,53 @@ def test_model_drew_too_much() -> None:
     assert model.t_avg == pytest.approx(43.0, abs=0.03)
 
 
+def _drawn_model(
+    litres: float, t_avg: float, minutes_ago: float = 5.0, **overrides: float
+) -> tuple[TankModel, datetime]:
+    """A 285 L model at T_ch 57 C that drew `litres` of other draws and then holds `t_avg`.
+
+    The draws lowered T_avg by the model's own drop (share 0.2), so the tank is built that
+    much warmer before them. Returns the model and the time to read the sensor at.
+    """
+    overrides.setdefault("volume", 285.0)
+    drop = 0.2 * litres * 43 / overrides["volume"]
+    model = make_model(t_avg=t_avg + drop, t_ch=57.0, **overrides)
+    model.on_water_meter(T0, 1000.0, "L")
+    model.on_water_meter(T0 + MINUTE, 1000.0 + litres, "L")
+    assert model.t_avg == pytest.approx(t_avg)
+    return model, T0 + MINUTE + minutes_ago * MINUTE
+
+
 def test_tank_emptied_past_the_sensor() -> None:
-    """The sensor at 15 C lowers T_avg 33 C to 57 - 0.675 * 43 = 28.0 C."""
-    model = make_model(t_avg=33.0, t_ch=57.0)
-    model.on_tank_sensor(T0, 15.0)
+    """The sensor at 15 C lowers T_avg 33 C to 57 - 0.675 * 43 = 28.0 C, with water that explains it."""
+    # 60 L of other draws leave 60 * 0.8 * 43 / 285 = 7.2 K of capacity, more than the 5 K step.
+    model, at = _drawn_model(60.0, 33.0)
+    change = _sensor_bound(model.on_tank_sensor(at, 15.0))
     assert model.t_avg == pytest.approx(57 - 0.675 * 43)
     assert model.t_avg == pytest.approx(28.0, abs=0.03)
+    assert model.heat_below == 0.0
+    assert change["mixed"] == pytest.approx(0.0)
+    assert change["removed"] == pytest.approx(33.0 - model.t_avg)
 
 
 def test_sensor_falling_during_a_long_shower() -> None:
-    """The sensor at 40 C gives T_s_avg 37.1 C, so T_avg 41 C becomes 39.1 C."""
-    model = make_model(t_avg=41.0, t_ch=57.0)
-    model.on_tank_sensor(T0, 40.0)
+    """The sensor at 40 C gives q 1 and T_s_avg 37.1 C, so T_avg 41 C becomes 39.1 C and L stays 0 K."""
+    # The scenario's water "can explain at least 2 K". 12 L give only 1.45 K, so use 30 L (3.6 K).
+    model, at = _drawn_model(30.0, 41.0)
+    model.on_tank_sensor(at, 40.0)
     t_s_avg = 57 - (0.675 - (40 - 14) / 43 * 0.35) * 43
     assert t_s_avg == pytest.approx(37.1, abs=0.05)
     assert model.t_avg == pytest.approx(t_s_avg + 2)
     assert model.t_avg == pytest.approx(39.1, abs=0.05)
+    assert model.heat_below == 0.0
 
 
 def test_model_below_the_sensor_reading() -> None:
     """The sensor in the thermocline never raises the model: T_avg 33 C stays."""
-    model = make_model(t_avg=33.0, t_ch=57.0)
-    model.on_tank_sensor(T0, 40.0)
+    model, at = _drawn_model(30.0, 33.0)
+    model.on_tank_sensor(at, 40.0)
     assert model.t_avg == 33.0
+    assert model.heat_below == 0.0
 
 
 def test_unmetered_heat() -> None:
@@ -2258,17 +2282,17 @@ def test_the_raise_rule_takes_from_l_then_from_the_credit_then_new_heat() -> Non
 
 def test_the_caps_act_on_the_hot_layer() -> None:
     """The thermocline cap 39.1 C binds T_hot, not T_avg: T_avg 44 C with L 2 K falls 2.9 K to 41.1 C."""
-    model = make_model(t_avg=44.0, t_ch=57.0)
+    model, at = _drawn_model(60.0, 44.0)
     model.heat_below = 2.0
-    model.on_tank_sensor(T0, 40.0)
+    model.on_tank_sensor(at, 40.0)
     cap = 57 - (0.675 - (40 - 14) / 43 * 0.35) * 43 + 2
     assert model.t_hot == pytest.approx(cap)
     assert model.t_avg == pytest.approx(cap + 2.0)
     assert model.heat_below == pytest.approx(2.0)
     # T_hot 39 C is under that cap already: nothing changes.
-    low = make_model(t_avg=41.0, t_ch=57.0)
+    low, at = _drawn_model(60.0, 41.0)
     low.heat_below = 2.0
-    low.on_tank_sensor(T0, 40.0)
+    low.on_tank_sensor(at, 40.0)
     assert low.t_avg == 41.0
 
 
@@ -2288,3 +2312,229 @@ def test_set_the_average_with_heat_below_the_hot_layer() -> None:
     model.heat_below = 3.0
     model.set_state(T0 + MINUTE, t_avg=30.0)
     assert (model.t_avg, model.t_ch, model.heat_below) == (30.0, 55.0, 0.0)
+
+
+# ----- cap steps: the split and the band ------------------------------------------------------
+
+
+def test_sensor_falls_with_no_water_drawn() -> None:
+    """No water in 30 minutes: T_avg stays 41 C, L becomes 1.9 K, the event records 0 K removed, 1.9 K mixed."""
+    model = make_model(t_avg=41.0, t_ch=57.0, volume=285.0)
+    change = _sensor_bound(model.on_tank_sensor(T0, 40.0))
+    assert model.t_avg == 41.0
+    assert model.heat_below == pytest.approx(1.9, abs=0.05)
+    assert model.t_hot == pytest.approx(39.1, abs=0.05)
+    assert change["removed"] == pytest.approx(0.0)
+    assert change["mixed"] == pytest.approx(1.9, abs=0.05)
+    assert "thermocline_cap" in change["rules"]
+
+
+def test_small_draw_before_the_sensor_falls() -> None:
+    """12 L of other draws (share 0.2) give D 1.45 K: T_avg 41 - 1.45 = 39.6 C, L 0.5 K, T_hot 39.1 C."""
+    model, at = _drawn_model(12.0, 41.0)
+    change = _sensor_bound(model.on_tank_sensor(at, 40.0))
+    d = 12 * 0.8 * 43 / 285
+    assert d == pytest.approx(1.45, abs=0.005)
+    assert model.t_avg == pytest.approx(41 - d)
+    assert model.t_avg == pytest.approx(39.6, abs=0.05)
+    assert model.heat_below == pytest.approx(0.5, abs=0.05)
+    assert model.t_hot == pytest.approx(39.1, abs=0.05)
+    assert change["removed"] == pytest.approx(d)
+    assert change["mixed"] == pytest.approx(1.9 - d, abs=0.05)
+
+
+def test_capacity_used_by_an_earlier_step() -> None:
+    """The scenario numbers: a 1 K step after the 0.5 K one leaves T_avg 39.6 C and L at 1.5 K."""
+    model, at = _drawn_model(12.0, 41.0)
+    model.on_tank_sensor(at, 40.0)
+    t_avg, hot = model.t_avg, model.t_hot
+    # A sensor reading with a linear cap 1 K under the current T_hot. For T_ch 57 C, T_cold
+    # 14 C, h 0.5, w 0.35 and margin 2 K the linear cap is 25.075 + 0.35 * T_sensor.
+    target = hot - 1.0
+    sensor = (target - 25.075) / 0.35
+    change = _sensor_bound(model.on_tank_sensor(at + MINUTE, sensor))
+    assert model.t_hot == pytest.approx(target, abs=1e-6)
+    assert model.t_avg == pytest.approx(t_avg)
+    assert model.heat_below == pytest.approx(1.5, abs=0.05)
+    assert change["removed"] == pytest.approx(0.0)
+    assert change["mixed"] == pytest.approx(1.0)
+
+
+def test_draws_older_than_the_window_explain_nothing() -> None:
+    """Water drawn 31 minutes before the step has left the list: all of the step goes to L."""
+    model, at = _drawn_model(60.0, 41.0, minutes_ago=31.0)
+    change = _sensor_bound(model.on_tank_sensor(at, 40.0))
+    assert model.t_avg == 41.0
+    assert change["removed"] == 0.0
+    assert change["mixed"] == pytest.approx(1.9, abs=0.05)
+
+
+def test_the_draw_capacity_is_used_up_oldest_first() -> None:
+    """Two draws: a step takes the older one's capacity first, then the newer."""
+    model = make_model(t_avg=50.0, t_ch=57.0, volume=285.0)
+    model.on_water_meter(T0, 1000.0, "L")
+    model.on_water_meter(T0 + MINUTE, 1010.0, "L")
+    model.on_water_meter(T0 + 10 * MINUTE, 1020.0, "L")
+    each = 10 * 0.8 * 43 / 285
+    assert [c[1] for c in model._draw_capacity] == [  # noqa: SLF001
+        pytest.approx(each),
+        pytest.approx(each),
+    ]
+    used = model._take_capacity(each * 1.5)  # noqa: SLF001
+    assert used == pytest.approx(each * 1.5)
+    assert [c[1] for c in model._draw_capacity] == [pytest.approx(each * 0.5)]  # noqa: SLF001
+
+
+def test_a_mixed_draw_leaves_the_capacity_above_the_mix_temperature() -> None:
+    """10 L of mixed draw at T_mix 38 C take 10 * 24 / 285 K of the 10 * 43 / 285 K it could."""
+    model = make_model(t_avg=57.0, t_ch=57.0, volume=285.0)
+    start_shower(model, T0)
+    model.on_water_meter(T0 + MINUTE, 1010.0, "L")
+    assert [c[1] for c in model._draw_capacity] == [  # noqa: SLF001
+        pytest.approx(10 * (57 - 38) / 285)
+    ]
+
+
+def test_a_charge_clears_the_draw_capacity() -> None:
+    """Water drawn before a charge explains nothing after it."""
+    model, at = _drawn_model(60.0, 41.0)
+    model.set_state(at, t_avg=41.0)
+    change = _sensor_bound(model.on_tank_sensor(at + MINUTE, 40.0))
+    assert change["removed"] == 0.0
+    assert model.t_avg == 41.0
+
+
+def test_sensor_just_past_the_tolerance() -> None:
+    """Sensor 54.75 C: q 0.5, cap 57 - 0.5 * 12.8 = 50.6 C, T_avg 53 C stays and L becomes 2.4 K."""
+    model = make_model(t_avg=53.0, t_ch=57.0, volume=285.0)
+    model.on_tank_sensor(T0, 54.75)
+    linear = 57 - (0.675 - (54.75 - 14) / 43 * 0.35) * 43 + 2
+    assert linear == pytest.approx(44.2, abs=0.05)
+    assert 57 - linear == pytest.approx(12.8, abs=0.05)
+    assert model.t_hot == pytest.approx(57 - 0.5 * (57 - linear))
+    assert model.t_hot == pytest.approx(50.6, abs=0.05)
+    assert model.t_avg == 53.0
+    assert model.heat_below == pytest.approx(2.4, abs=0.05)
+
+
+def test_sensor_reading_one_step_lower() -> None:
+    """After that cap the sensor at 54.65 C gives q 0.567 and a cap of 49.7 C, 0.9 K lower for 0.1 K."""
+    model = make_model(t_avg=53.0, t_ch=57.0, volume=285.0)
+    model.on_tank_sensor(T0, 54.75)
+    first = model.t_hot
+    model.on_tank_sensor(T0 + MINUTE, 54.65)
+    linear = 57 - (0.675 - (54.65 - 14) / 43 * 0.35) * 43 + 2
+    q = (55.5 - 54.65) / 1.5
+    assert q == pytest.approx(0.567, abs=0.0005)
+    assert model.t_hot == pytest.approx(57 - q * (57 - linear))
+    assert model.t_hot == pytest.approx(49.7, abs=0.1)
+    assert first - model.t_hot == pytest.approx(0.9, abs=0.1)
+
+
+def test_sensor_inside_the_tolerance_band_start_does_not_cap() -> None:
+    """At T_ch - tolerance the cap is T_ch and nothing binds: q is 0."""
+    model = make_model(t_avg=53.0, t_ch=57.0, volume=285.0)
+    assert model.on_tank_sensor(T0, 55.5) == []
+    assert model.t_avg == 53.0
+    assert model.heat_below == 0.0
+
+
+def test_a_run_end_clears_the_draw_capacity() -> None:
+    """Water drawn before a run explains nothing after the charge that ends it."""
+    model = make_model(
+        Sources(heating_binary=True, energy_counter=True),
+        t_avg=50.0,
+        t_ch=57.0,
+        volume=285.0,
+    )
+    model.on_tank_sensor(T0, 55.0)
+    model.on_water_meter(T0, 1000.0, "L")
+    model.on_water_meter(T0 + MINUTE, 1020.0, "L")
+    assert model._draw_capacity  # noqa: SLF001
+    model.on_heating(T0 + 2 * MINUTE, True)
+    model.on_heating(T0 + 20 * MINUTE, False)
+    assert model.t_avg == model.t_ch == 55.0
+    assert model._draw_capacity == []  # noqa: SLF001
+
+
+def test_a_reclassified_draw_leaves_full_minus_mixed_capacity() -> None:
+    """30 L of other draws that turn out to be a shower keep 30 * (57 - 38) / 281 K of capacity."""
+    model = make_model(
+        Sources(energy_counter=True, humidity_sensors=("bath",)), t_avg=57.0, t_ch=57.0
+    )
+    model.on_humidity(T0 - 10 * MINUTE, "bath", 50.0)
+    model.on_water_meter(T0, 1000.0, "L")
+    model.on_water_meter(T0 + 5 * SECOND, 1030.0, "L")
+    assert sum(c[1] for c in model._draw_capacity) == pytest.approx(  # noqa: SLF001
+        30 * 0.8 * 43 / 281
+    )
+    model.on_humidity(T0 + 10 * SECOND, "bath", 70.0)
+    assert model.shower_detected
+    assert sum(c[1] for c in model._draw_capacity) == pytest.approx(  # noqa: SLF001
+        30 * 19 / 281
+    )
+
+
+def test_a_reclassify_takes_its_extra_drop_from_the_newest_draws_still_in_the_window() -> (
+    None
+):
+    """The extra drop of 10 L reclassified comes off the newest entry, and expired entries are gone."""
+    model = make_model(t_avg=57.0, t_ch=57.0)
+    model.on_water_meter(T0, 1000.0, "L")
+    model.on_water_meter(T0 + MINUTE, 1010.0, "L")
+    model.on_water_meter(T0 + 2 * MINUTE, 1020.0, "L")
+    each = 10 * 0.8 * 43 / 281
+    extra = 10 * (24 - 0.2 * 43) / 281
+    model._apply_reclassify(T0 + 3 * MINUTE, 10.0)  # noqa: SLF001
+    assert [c[1] for c in model._draw_capacity] == [  # noqa: SLF001
+        pytest.approx(each),
+        pytest.approx(each - extra),
+    ]
+    # A reclassify long after the window cannot take from entries that expired from it.
+    model._apply_reclassify(T0 + 60 * MINUTE, 10.0)  # noqa: SLF001
+    assert model._draw_capacity == []  # noqa: SLF001
+
+
+def test_a_press_and_its_undo_keep_the_draw_capacity() -> None:
+    """A state set that keeps L (the press and its undo) keeps the draw capacity; a manual set clears it."""
+    model = make_model(t_avg=50.0, t_ch=57.0)
+    model.on_water_meter(T0, 1000.0, "L")
+    model.on_water_meter(T0 + MINUTE, 1020.0, "L")
+    kept = [list(c) for c in model._draw_capacity]  # noqa: SLF001
+    assert kept
+    model.set_state(T0 + 2 * MINUTE, t_avg=40.0, keep_heat_below=True)
+    assert model._draw_capacity == kept  # noqa: SLF001
+    model.set_state(T0 + 3 * MINUTE, t_avg=50.0, keep_heat_below=True)
+    assert model._draw_capacity == kept  # noqa: SLF001
+    model.set_state(T0 + 4 * MINUTE, t_avg=50.0)
+    assert model._draw_capacity == []  # noqa: SLF001
+
+
+def test_the_late_draw_replay_notes_the_capacity_again() -> None:
+    """A run end found late charges the tank, and the replayed draws explain a later cap again."""
+    model = make_model(
+        Sources(energy_counter=True, humidity_sensors=("bath",)), t_avg=40.0, t_ch=40.0
+    )
+    model.on_tank_sensor(T0, 54.0)
+    model.on_energy(T0, 100.0)
+    model.on_energy(T0 + 10 * MINUTE, 101.0)
+    model.on_energy(T0 + 19 * MINUTE, 101.5)
+    model.on_energy(T0 + 25 * MINUTE, 102.0)
+    model.on_energy(T0 + 30 * MINUTE, 103.0)
+    model.on_water_meter(T0 + 35 * MINUTE, 1000.0, "L")
+    for i, seconds in enumerate((0, 50, 100), start=1):
+        model.on_water_meter(T0 + 38 * MINUTE + seconds * SECOND, 1000.0 + 10 * i, "L")
+    model.tick(T0 + 40 * MINUTE)
+    assert not model.heating
+    assert [c[1] for c in model._draw_capacity] == [  # noqa: SLF001
+        pytest.approx(10 * 0.8 * (54 - 14) / 281)
+    ] * 3
+
+
+def test_a_tolerance_of_zero_has_the_full_cap_at_once() -> None:
+    """With no tolerance the band has no width: q is 1 and the cap is the linear cap, 44.2 C."""
+    model = make_model(t_avg=53.0, t_ch=57.0, volume=285.0, sensor_tolerance=0.0)
+    model.on_tank_sensor(T0, 54.75)
+    linear = 57 - (0.675 - (54.75 - 14) / 43 * 0.35) * 43 + 2
+    assert model.t_hot == pytest.approx(linear)
+    assert model.t_avg == 53.0

@@ -347,54 +347,105 @@ def test_the_quiet_windows_list_the_hours_since_heat_outside_a_run() -> None:
     assert "Quiet windows of at least 5 hours" in script.report(result, pure)
 
 
-def test_the_cap_steps_of_an_interval_are_counted_with_the_k_they_lowered() -> None:
-    """One thermocline cap step of 1.9 K shows 1 step and 1.9 K; other rules and intervals stay out."""
+def _mixing_history(script: ModuleType, pure: SimpleNamespace) -> object:
+    """Return a day on a 285 L tank: 100 L of other draws at 03:00, a sensor fall at 06:00, then a run.
+
+    The tank sensor reads 55.0 C until 05:00 and 52.185 C from 06:00, with no water drawn
+    after 03:00. A run follows from 17:00 to 18:00 (3 kWh, flow and return at 55 C).
+    """
+    day = datetime(2026, 10, 1, tzinfo=UTC)
+
+    def at(hour: float) -> datetime:
+        return day + timedelta(hours=hour)
+
+    flow = [(at(0), "55.0"), (at(17.8), "55.0")]
+    series = [
+        pure.setup_fit.Series(
+            "tank_temperature",
+            "sensor.tank",
+            "°C",
+            [(at(0), "55.0"), (at(5), "55.0"), (at(6), "52.185"), (at(19), "52.185")],
+        ),
+        pure.setup_fit.Series(
+            "water_meter",
+            "sensor.water",
+            "L",
+            [(at(0), "1000"), (at(3), "1000"), (at(3.01), "1100")],
+        ),
+        pure.setup_fit.Series(
+            "dhw_energy",
+            "sensor.energy",
+            "kWh",
+            [(at(0), "1000.0"), (at(17.5), "1001.5"), (at(17.9), "1003.0")],
+        ),
+        pure.setup_fit.Series(
+            "dhw_heating",
+            "binary_sensor.heating",
+            None,
+            [(at(0), "off"), (at(17), "on"), (at(18), "off")],
+        ),
+        pure.setup_fit.Series("flow_temperature", "sensor.flow", "°C", flow),
+        pure.setup_fit.Series("return_temperature", "sensor.return", "°C", flow),
+    ]
+    return pure.setup_fit.History(at(0), at(20), series)
+
+
+def test_the_cap_steps_of_an_interval_are_counted_with_the_k_removed_and_mixed() -> (
+    None
+):
+    """A cap step with no water drawn shows 1 step, 0 K removed and 1.9 K mixed, from the model's own replay."""
     script = load_script()
     pure = script.load_pure()
-    kind = pure.model.EventKind.SENSOR_BOUND
-    start = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
-
-    def bound(minutes: int, rules: list[str], before: float, after: float) -> object:
-        return SimpleNamespace(
-            time=start + timedelta(minutes=minutes),
-            kind=kind,
-            change={"rules": rules},
-            t_avg_before=before,
-            t_avg_after=after,
-        )
-
-    events = [
-        bound(10, ["thermocline_cap"], 50.0, 48.1),
-        bound(20, ["lower_bound"], 40.0, 42.0),
-        bound(120, ["cold_cap"], 45.0, 44.0),
-    ]
-    evaluation = SimpleNamespace(replay=SimpleNamespace(events=events))
-    end = start + timedelta(hours=1)
-    steps, drop = script.cap_steps(evaluation, pure, None, end)
-    assert steps == 1
-    assert drop == pytest.approx(1.9)
-    steps, drop = script.cap_steps(evaluation, pure, end, end + timedelta(hours=2))
-    assert (steps, drop) == (1, pytest.approx(1.0))
-
-    # The closure line of the report shows them.
-    history = _outside_heat_history(script, pure, 0.1, [55.0, 55.0, 55.0])
+    history = _mixing_history(script, pure)
     options = pure.model.ModelOptions(
         volume=285.0, sensor_height=0.58, outside_heat=True
     )
     result = script.run_backtest(pure, history, options)
     day = datetime(2026, 10, 1, tzinfo=UTC)
-    result.given.replay.events.append(
-        SimpleNamespace(
-            time=day + timedelta(hours=12),
-            kind=kind,
-            change={"rules": ["thermocline_cap"]},
-            t_avg_before=50.0,
-            t_avg_after=48.1,
-        )
+    steps, removed, mixed = script.cap_steps(
+        result.given, pure, None, day + timedelta(hours=12)
     )
+    assert steps == 1
+    assert removed == pytest.approx(0.0)
+    assert mixed == pytest.approx(1.9, abs=0.01)
+
+    # Rules other than the caps and other intervals stay out.
+    steps, removed, mixed = script.cap_steps(
+        result.given, pure, day + timedelta(hours=12), day + timedelta(hours=16)
+    )
+    assert (steps, removed, mixed) == (0, 0.0, 0.0)
+
+    # The closure line of the report shows them.
     line = next(
         line
         for line in script.report(result, pure).splitlines()
         if line.startswith("2026-10-01 18:00")
     )
-    assert line.split()[-3:] == ["0.30", "1", "1.9"]
+    assert line.split()[-3:] == ["1", "0.0", "1.9"]
+
+
+def test_a_cap_step_is_split_into_removed_and_mixed_parts() -> None:
+    """The parts come from the event: other rules and intervals stay out."""
+    script = load_script()
+    pure = script.load_pure()
+    kind = pure.model.EventKind.SENSOR_BOUND
+    start = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+
+    def bound(minutes: int, change: dict) -> object:
+        return SimpleNamespace(
+            time=start + timedelta(minutes=minutes), kind=kind, change=change
+        )
+
+    events = [
+        bound(10, {"rules": ["thermocline_cap"], "removed": 0.5, "mixed": 1.4}),
+        bound(20, {"rules": ["lower_bound"], "from_below": 2.0}),
+        bound(120, {"rules": ["cold_cap"], "removed": 1.0, "mixed": 0.0}),
+    ]
+    evaluation = SimpleNamespace(replay=SimpleNamespace(events=events))
+    end = start + timedelta(hours=1)
+    assert script.cap_steps(evaluation, pure, None, end) == (1, 0.5, 1.4)
+    assert script.cap_steps(evaluation, pure, end, end + timedelta(hours=2)) == (
+        1,
+        1.0,
+        0.0,
+    )

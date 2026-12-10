@@ -22,7 +22,8 @@ It replays the history twice through the same code as the setup fit of a config 
 (`setup_fit.py`) and prints:
   - the charge error at every closure, with the options as given and with the fitted ones, and
     per closure the heat outside runs of its interval in K, and the cap steps of the tank
-    sensor (thermocline cap and cold cap) with the K they lowered T_avg, from the replay with
+    sensor (thermocline cap and cold cap) with the K the model removed from T_avg and the K it
+    mixed into L, from the replay with
     the options as given;
   - the quiet windows of at least 5 hours of the setup fit, with their estimates and the hours
     since the last heat outside a run;
@@ -185,11 +186,13 @@ def cap_steps(
     pure: types.SimpleNamespace,
     after: datetime | None,
     until: datetime,
-) -> tuple[int, float]:
-    """Return the cap steps of the tank sensor in an interval: their count and the K they lowered T_avg.
+) -> tuple[int, float, float]:
+    """Return the cap steps of the tank sensor in an interval: their count and the K of each part.
 
-    A cap step is a sensor-bound event with the thermocline cap or the cold cap. The K is the fall
-    of T_avg over the event (a raise of T_ch and a cap never share an event).
+    A cap step is a sensor-bound event with the thermocline cap or the cold cap. The model splits
+    it: `removed` K lowered T_avg (water that recent draws explain), `mixed` K went to L (the
+    thermocline mixing that left the energy in the tank). The parts are the model's own, from the
+    event.
 
     Args:
         evaluation: The replay with fixed options.
@@ -198,10 +201,11 @@ def cap_steps(
         until: The end of the interval (inclusive).
 
     Returns:
-        The number of steps and the K they lowered T_avg.
+        The number of steps, the K removed from T_avg and the K mixed into L.
     """
     steps = 0
-    drop = 0.0
+    removed = 0.0
+    mixed = 0.0
     for event in evaluation.replay.events:
         if event.kind != pure.model.EventKind.SENSOR_BOUND:
             continue
@@ -210,8 +214,9 @@ def cap_steps(
         if CAP_RULES.isdisjoint(event.change.get("rules", ())):
             continue
         steps += 1
-        drop += max(0.0, event.t_avg_before - event.t_avg_after)
-    return steps, drop
+        removed += event.change.get("removed", 0.0)
+        mixed += event.change.get("mixed", 0.0)
+    return steps, removed, mixed
 
 
 def quiet_window_lines(calibrator: Any) -> list[str]:
@@ -327,25 +332,27 @@ def report(result: BacktestResult, pure: types.SimpleNamespace) -> str:
     ]
     lines.append(
         "heat K: T_avg rise of the heat outside runs of the interval; caps: cap steps of the "
-        "tank sensor in it and the K they lowered T_avg (options as given)"
+        "tank sensor in it, with the K removed from T_avg and the K mixed into L (options as given)"
     )
     lines.append(
         f"{'run end (UTC)':<17} {'status':<13} {'hours':>6} {'E kWh':>6} "
-        f"{'given':>7} {'fitted':>7} {'heat K':>7} {'caps':>5} {'cap K':>6}  note"
+        f"{'given':>7} {'fitted':>7} {'heat K':>7} {'caps':>5} {'removed':>7} {'mixed':>6}  note"
     )
     fitted_by_end = {c.run_end: c for c in result.fitted.closures}
     previous_end = None
     for closure in result.given.closures:
         other = fitted_by_end.get(closure.run_end)
         note = closure.reason or ""
-        steps, drop = cap_steps(result.given, pure, previous_end, closure.run_end)
+        steps, removed, mixed = cap_steps(
+            result.given, pure, previous_end, closure.run_end
+        )
         previous_end = closure.run_end
         heat = _fmt(closure.heat) if closure.heat else "-"
         lines.append(
             f"{closure.run_end:%Y-%m-%d %H:%M}   {closure.status:<13} "
             f"{_fmt(closure.hours, 1):>6} {_fmt(closure.energy_kwh):>6} "
             f"{_fmt(closure.error):>7} {_fmt(other.error if other else None):>7} "
-            f"{heat:>7} {steps:>5} {_fmt(drop, 1):>6}  {note}"
+            f"{heat:>7} {steps:>5} {_fmt(removed, 1):>7} {_fmt(mixed, 1):>6}  {note}"
         )
 
     lines += [
