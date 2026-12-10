@@ -28,19 +28,20 @@ Applies to every group:
 
 ## 1. Backtest reporting and baseline
 
-- [ ] 1.1 Extend `scripts/backtest.py` so each closure line shows the heat outside runs of its interval in K (the
+- [x] 1.1 Extend `scripts/backtest.py` so each closure line shows the heat outside runs of its interval in K (the
   closure's stored heat). Verify: a test in `tests/test_backtest.py` with a replay that has 1.0 kWh of heat outside a
   run on a 285 L tank shows 3.02 K on that closure, and the 2026-11-25 export shows 4.1 K on the closure of
   2026-11-27 13:05 UTC.
-- [ ] 1.2 Let the calibrator keep, in memory only, a record of each closed quiet window (start, end, mean sensor,
-  estimate or the reason it gave none), and add to `scripts/backtest.py` a list of these windows with the hours since
-  the last heat outside a run (or "none" since the last charge). Verify: a test with two windows, one after heat
+- [x] 1.2 Let the calibrator keep, in memory only, a record of each closed quiet window of at least 5 hours (start,
+  end, mean sensor, estimate or the reason it gave none; shorter windows give no estimate and are not listed), and
+  add to `scripts/backtest.py` a list of these windows with the hours since the last heat outside a run (or "none"
+  since the last charge). Verify: a test with two windows, one after heat
   outside a run, lists both with the right hours, and the 2026-11-25 export lists windows that include the 10
   estimates of the 2026-12-09 output `private/analysis/backtest_2026-12-09_tol1.5_2026-11-25.txt`.
-- [ ] 1.3 Add to each closure line the number of cap steps (thermocline cap and cold cap) of its interval and the K
+- [x] 1.3 Add to each closure line the number of cap steps (thermocline cap and cold cap) of its interval and the K
   they lowered T_avg. Verify: a test with one thermocline cap step of 1.9 K shows 1 step and 1.9 K.
-- [ ] 1.4 Describe the new report parts in "The backtest" of `docs/model.md`. Verify: `python scripts/lint.py` passes.
-- [ ] 1.5 Run the backtest at this group's code on both exports and save the outputs as the baseline of this change.
+- [x] 1.4 Describe the new report parts in "The backtest" of `docs/model.md`. Verify: `python scripts/lint.py` passes.
+- [x] 1.5 Run the backtest at this group's code on both exports and save the outputs as the baseline of this change.
   Record in `private/installation.md` (dated) the mean and worst charge errors, the closures with heat outside runs
   and their cap steps, and the quiet windows. Verify: the charge errors equal those of the 2026-12-09 outputs (the
   group only adds reporting), and the summary is in `private/installation.md`.
@@ -83,8 +84,9 @@ Applies to every group:
 - [ ] 3.2 Make the thermocline cap continuous with q over one tolerance below `T_ch - tolerance`. Verify: tests for
   the scenarios "Sensor falling during a long shower", "Model below the sensor reading", "Sensor just past the
   tolerance" and "Sensor reading one step lower".
-- [ ] 3.3 Split the cap columns of `scripts/backtest.py` into K removed and K mixed. Verify: the group 1 test shows
-  1.9 K mixed and 0 K removed for a step with no water drawn.
+- [ ] 3.3 Split the cap columns of `scripts/backtest.py` into K removed and K mixed. Verify: a test whose cap step
+  comes from a model replay (not from synthetic events, so the split is the model's) shows 1.9 K mixed and 0 K
+  removed for a step with no water drawn.
 - [ ] 3.4 Update the docs: `docs/model.md` "The tank sensor as a measurement" (the band, the split, the 30 minutes
   with their evidence, and the removed text on the tolerance as the only remedy), and any README text on the cap
   (troubleshooting, "How the estimate updates"). Verify: `python scripts/lint.py` passes.

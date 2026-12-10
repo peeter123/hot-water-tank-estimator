@@ -260,3 +260,141 @@ def test_the_option_to_count_heat_outside_runs_comes_from_the_options_json(
         assert script.main(argv) == 0
         out = capsys.readouterr().out
         assert f"given  options: 1 closures, mean absolute error {expected}" in out
+
+
+def _outside_heat_history(
+    script: ModuleType, pure: SimpleNamespace, heat_kwh: float, sensor: list[float]
+) -> object:
+    """Return a day on a 285 L tank: a quiet morning, heat outside a run, a quiet day, then a run.
+
+    The counter rises by `heat_kwh` at 08:00 with the heating sensor off. The tank sensor reads
+    `sensor[0]` from 00:00, `sensor[1]` at 08:00, falls linearly to `sensor[2]` at 17:00, and a
+    run follows from 17:00 to 18:00 (3 kWh, flow and return at 55 C).
+    """
+    day = datetime(2026, 10, 1, tzinfo=UTC)
+
+    def at(hour: float) -> datetime:
+        return day + timedelta(hours=hour)
+
+    tank = [(at(0), f"{sensor[0]}"), (at(8), f"{sensor[1]}")]
+    for hour in range(9, 18):
+        value = sensor[1] + (sensor[2] - sensor[1]) * (hour - 8) / 9
+        tank.append((at(hour), f"{value:.3f}"))
+    tank.append((at(19), f"{sensor[2]}"))
+    counter = [(at(0), "1000.0"), (at(8), f"{1000.0 + heat_kwh}")]
+    counter += [
+        (at(17.5), f"{1000.0 + heat_kwh + 1.5}"),
+        (at(17.9), f"{1000.0 + heat_kwh + 3.0}"),
+    ]
+    flow = [(at(0), "55.0"), (at(17.8), "55.0")]
+    series = [
+        pure.setup_fit.Series("tank_temperature", "sensor.tank", "°C", tank),
+        pure.setup_fit.Series("dhw_energy", "sensor.energy", "kWh", counter),
+        pure.setup_fit.Series(
+            "dhw_heating",
+            "binary_sensor.heating",
+            None,
+            [(at(0), "off"), (at(17), "on"), (at(18), "off")],
+        ),
+        pure.setup_fit.Series("flow_temperature", "sensor.flow", "°C", flow),
+        pure.setup_fit.Series("return_temperature", "sensor.return", "°C", flow),
+    ]
+    return pure.setup_fit.History(at(0), at(20), series)
+
+
+def test_a_closure_line_shows_the_heat_outside_runs_of_its_interval() -> None:
+    """1.0 kWh outside a run on a 285 L tank is 1000 / (1.163 * 285) = 3.02 K on its closure."""
+    script = load_script()
+    pure = script.load_pure()
+    history = _outside_heat_history(script, pure, 1.0, [55.0, 55.0, 54.0])
+    options = pure.model.ModelOptions(
+        volume=285.0, sensor_height=0.58, outside_heat=True
+    )
+    result = script.run_backtest(pure, history, options)
+    closure = result.given.closures[0]
+    assert closure.heat == pytest.approx(3.02, abs=0.005)
+    line = next(
+        line
+        for line in script.report(result, pure).splitlines()
+        if line.startswith("2026-10-01 18:00")
+    )
+    assert "3.02" in line.split()
+
+
+def test_the_quiet_windows_list_the_hours_since_heat_outside_a_run() -> None:
+    """Two windows, the second after heat outside a run at 08:00: it opens 1 h later.
+
+    The first window runs from 00:00 until that heat ends it, the second from 09:00 until the
+    run at 17:00 ends it; both are 8 h or longer, so both are listed.
+    """
+    script = load_script()
+    pure = script.load_pure()
+    history = _outside_heat_history(script, pure, 0.1, [55.0, 54.6, 54.0])
+    options = pure.model.ModelOptions(
+        volume=285.0, sensor_height=0.58, outside_heat=True
+    )
+    result = script.run_backtest(pure, history, options)
+    log = result.fit.calibrator.quiet_log
+    assert [w.start.hour for w in log] == [0, 9]
+    assert [w.hours for w in log] == pytest.approx([8.0, 8.0])
+    assert log[0].hours_since_heat is None
+    assert log[1].hours_since_heat == pytest.approx(1.0)
+    assert all(w.estimate is not None and w.estimate > 0 for w in log)
+    lines = script.quiet_window_lines(result.fit.calibrator)
+    assert "2026-10-01 00:00    8.0" in lines[1] and "none" in lines[1]
+    assert "2026-10-01 09:00    8.0" in lines[2] and lines[2].split()[-2:] != ["none"]
+    assert " 1.0 " in lines[2] + " "
+    assert "Quiet windows of at least 5 hours" in script.report(result, pure)
+
+
+def test_the_cap_steps_of_an_interval_are_counted_with_the_k_they_lowered() -> None:
+    """One thermocline cap step of 1.9 K shows 1 step and 1.9 K; other rules and intervals stay out."""
+    script = load_script()
+    pure = script.load_pure()
+    kind = pure.model.EventKind.SENSOR_BOUND
+    start = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+
+    def bound(minutes: int, rules: list[str], before: float, after: float) -> object:
+        return SimpleNamespace(
+            time=start + timedelta(minutes=minutes),
+            kind=kind,
+            change={"rules": rules},
+            t_avg_before=before,
+            t_avg_after=after,
+        )
+
+    events = [
+        bound(10, ["thermocline_cap"], 50.0, 48.1),
+        bound(20, ["lower_bound"], 40.0, 42.0),
+        bound(120, ["cold_cap"], 45.0, 44.0),
+    ]
+    evaluation = SimpleNamespace(replay=SimpleNamespace(events=events))
+    end = start + timedelta(hours=1)
+    steps, drop = script.cap_steps(evaluation, pure, None, end)
+    assert steps == 1
+    assert drop == pytest.approx(1.9)
+    steps, drop = script.cap_steps(evaluation, pure, end, end + timedelta(hours=2))
+    assert (steps, drop) == (1, pytest.approx(1.0))
+
+    # The closure line of the report shows them.
+    history = _outside_heat_history(script, pure, 0.1, [55.0, 55.0, 55.0])
+    options = pure.model.ModelOptions(
+        volume=285.0, sensor_height=0.58, outside_heat=True
+    )
+    result = script.run_backtest(pure, history, options)
+    day = datetime(2026, 10, 1, tzinfo=UTC)
+    result.given.replay.events.append(
+        SimpleNamespace(
+            time=day + timedelta(hours=12),
+            kind=kind,
+            change={"rules": ["thermocline_cap"]},
+            t_avg_before=50.0,
+            t_avg_after=48.1,
+        )
+    )
+    line = next(
+        line
+        for line in script.report(result, pure).splitlines()
+        if line.startswith("2026-10-01 18:00")
+    )
+    assert line.split()[-3:] == ["0.30", "1", "1.9"]

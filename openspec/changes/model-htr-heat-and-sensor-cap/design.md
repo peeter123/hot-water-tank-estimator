@@ -165,5 +165,11 @@ a user decision before the group is committed.
 
 ## Open Questions
 
+- Decision 4 may rest on a wrong premise. The group 1 baseline (2026-12-09, `private/installation.md`) found that a
+  charge follows every heat episode outside a run in both exports before any quiet window opens, so the rule would
+  remove no window. The high estimates (0.0061-0.0077 per hour) come from windows that start 13 to 41 hours after
+  the last charge, while windows that start 1 to 9 hours after it stay in the October range. Tasks 4.1 and 4.2 settle
+  this with the user before 4.3 is built.
+
 - Whether the share of counted HTR heat that reaches the tank is stable enough to learn. More HTR intervals answer it,
   without changing this design.

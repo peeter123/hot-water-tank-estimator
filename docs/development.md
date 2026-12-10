@@ -215,8 +215,9 @@ device per entry, so only the rules about devices appearing or disappearing at r
   (the annotations in `model.py` and `calibration.py` refer to their own class, which 3.14 evaluates lazily), so unlike
   `history.py` and `anonymise.py` it does not run under the system Python 3.13. It is run with `uv run --no-project
   scripts/backtest.py`, which picks 3.14 from `.python-version`, and exits with that command in its message on an older
-  Python. The script itself has no syntax newer than 3.13. `tests/test_backtest.py` loads it by path and checks that it
-  fits the same parameters as `setup_fit` and that its shower list, sample list and litre totals are right.
+  Python. The script itself has no syntax newer than 3.13. `tests/test_backtest.py` loads it by path and checks that
+  it fits the same parameters as `setup_fit` and that its shower list, sample list and litre totals are right, and
+  that the heat outside runs, the cap steps and the quiet-window list of the report are right.
 
 ## Private data
 

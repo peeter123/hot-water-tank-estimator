@@ -81,6 +81,7 @@ QUIET_SETTLE_HOURS = (
 WIDTH_KEEP = 10  # width estimates that are averaged
 WIDTH_MIN_ESTIMATES = 3  # estimates needed before the width is applied
 MAX_CLOSURES = 100  # closures kept, newest last
+QUIET_LOG_KEEP = 100  # closed quiet windows kept in memory, newest last
 
 # Closure status.
 CLOSURE = "closure"  # a valid interval: part of the fit and of the error statistics
@@ -97,6 +98,10 @@ REASON_AFTER_RESET = "after_manual_reset"
 REASON_SHORT_RUN = "short_run"
 REASON_SHORT_RUN_IN_INTERVAL = "short_run_in_interval"
 REASON_UNAVAILABLE = "source_unavailable"
+# Why a quiet window of at least 5 hours gave no estimate (the log of the backtest).
+REASON_NO_FALL = "no_fall"  # the sensor did not fall
+# The mean reading is at or below the ambient mean.
+REASON_NOT_ABOVE_AMBIENT = "not_above_ambient"
 
 
 # The "Hot water ran out" button applies to a draw that ended at most this long ago.
@@ -504,6 +509,40 @@ class _QuietWindow:
         )
 
 
+@dataclass(frozen=True)
+class QuietRecord:
+    """A closed quiet window of at least `QUIET_WINDOW_HOURS`, kept in memory for reporting.
+
+    Attributes:
+        start: When the window opened.
+        end: When it closed.
+        mean_sensor: The time-weighted mean tank sensor reading over the window in C.
+        estimate: The loss coefficient estimate in per hour, None when the window gave none.
+        reason: Why it gave none (`REASON_NO_FALL` or `REASON_NOT_ABOVE_AMBIENT`), None with an estimate.
+        heat_before: When heat outside a heating run last raised T_avg since the last charge
+            before the window opened, None when it has not.
+    """
+
+    start: datetime
+    end: datetime
+    mean_sensor: float
+    estimate: float | None
+    reason: str | None = None
+    heat_before: datetime | None = None
+
+    @property
+    def hours(self) -> float:
+        """Return the length of the window in hours."""
+        return (self.end - self.start).total_seconds() / 3600
+
+    @property
+    def hours_since_heat(self) -> float | None:
+        """Return the hours from the last heat outside a run to the window's start, None if none."""
+        if self.heat_before is None:
+            return None
+        return (self.start - self.heat_before).total_seconds() / 3600
+
+
 @dataclass
 class Calibrator:
     """Builds charge closures from model events and learns the parameters.
@@ -523,6 +562,8 @@ class Calibrator:
         shower_flows: The flows of the last detected showers in L/min, newest last, at most
             `SHOWER_HISTORY`. The shower flow in use is their median unless it is locked.
         undo_record: What the last accepted press changed, None when there is nothing to undo.
+        quiet_log: The quiet windows of at least `QUIET_WINDOW_HOURS` that closed, newest last, at
+            most `QUIET_LOG_KEEP`. In memory only: it is not saved and not restored.
     """
 
     base: ModelOptions
@@ -537,12 +578,17 @@ class Calibrator:
     width_estimates: list[float] = field(default_factory=list)
     shower_flows: list[float] = field(default_factory=list)
     undo_record: UndoRecord | None = None
+    quiet_log: list[QuietRecord] = field(default_factory=list, repr=False)
     # Showers added since this object was made (not saved): a fit tells which are new.
     shower_added: int = field(default=0, repr=False)
     _pending: _Pending | None = field(default=None, repr=False)
     _unknown_start: str | None = field(default=None, repr=False)
     _last_run_end: datetime | None = field(default=None, repr=False)
+    # Heat outside a run since the last charge (not saved): the quiet log's hours since heat.
+    _last_outside_heat: datetime | None = field(default=None, repr=False)
     _window: _QuietWindow | None = field(default=None, repr=False)
+    # Heat outside a run before the open window opened (not saved, for the quiet log only).
+    _window_heat: datetime | None = field(default=None, repr=False)
     _drop: str | None = field(default=None, repr=False)
     # Set by `restore`: the next `observe` checks the open window for a long downtime.
     _restored: bool = field(default=False, repr=False)
@@ -749,6 +795,7 @@ class Calibrator:
             case EventKind.CHARGE:
                 self._finalize()
                 self._drop = None
+                self._last_outside_heat = None
                 if "run_end" in change:
                     self._last_run_end = datetime.fromisoformat(change["run_end"])
                     self._on_charge(event)
@@ -765,6 +812,7 @@ class Calibrator:
                     # sets the quiet-window settle time as a run end does.
                     self._drop = None
                     self._last_run_end = event.time
+                    self._last_outside_heat = event.time
                 lag = change.get("counter_lag_kwh")
                 pending = self._pending
                 if (
@@ -932,6 +980,7 @@ class Calibrator:
             self._window = _QuietWindow(
                 now, sensor, sensor, now, ambient=model.ambient_temperature(now)
             )
+            self._window_heat = self._last_outside_heat
 
     def _close_window(self, window: _QuietWindow) -> None:
         """Estimate `k = rate / (t_mean - t_ambient)` from a window of at least 5 hours.
@@ -945,7 +994,23 @@ class Calibrator:
         rate = (window.first - window.value) / hours  # K per hour
         mean = window.integral / seconds
         ambient = window.ambient_integral / seconds
-        if rate <= 0 or mean <= ambient:
+        reason = None
+        if rate <= 0:
+            reason = REASON_NO_FALL
+        elif mean <= ambient:
+            reason = REASON_NOT_ABOVE_AMBIENT
+        self.quiet_log.append(
+            QuietRecord(
+                start=window.start,
+                end=window.since,
+                mean_sensor=mean,
+                estimate=None if reason else rate / (mean - ambient),
+                reason=reason,
+                heat_before=self._window_heat,
+            )
+        )
+        del self.quiet_log[:-QUIET_LOG_KEEP]
+        if reason:
             return
         self.quiet_estimates.append(rate / (mean - ambient))
         del self.quiet_estimates[:-QUIET_KEEP]
@@ -1244,6 +1309,7 @@ __all__ = [
     "Calibrator",
     "Closure",
     "PressResult",
+    "QuietRecord",
     "UndoRecord",
     "UndoResult",
     "bounded_step",

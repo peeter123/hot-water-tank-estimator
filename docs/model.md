@@ -746,7 +746,22 @@ minutes of flow and its shower flow sample, or `no sample`, then the tank and sh
 and the end. A shower's sample is the first one the model reports after its last litre and before the next draw counted
 as other; it needs 3 minutes of flow. A second list gives every shower
 flow sample the model reported (time, litres, minutes, flow), so samples of fragments and of small detections show too,
-and the totals give the litres drawn, counted as mixed and reclassified, per options set. On a fixture:
+and the totals give the litres drawn, counted as mixed and reclassified, per options set.
+
+Each closure line also shows, from the replay with the options as given:
+- `heat K`: the T_avg rise of the heat outside heating runs in the closure's interval (the closure's stored heat),
+  `-` when there was none;
+- `caps` and `cap K`: the cap steps of the tank sensor in the interval (the thermocline cap and the cold cap, one step
+  per sensor-bound event) and the K they lowered T_avg (a raise of T_ch and a cap never share an event).
+  The interval runs from the previous closure's run end to this one's.
+
+A list of quiet windows follows the closures: the windows of at least 5 hours that closed during the setup fit's
+replay (the last 100, `QUIET_LOG_KEEP`, so an export with more drops the oldest), with its start, hours, mean sensor
+reading, loss estimate (or why it gave none: `no_fall`, the sensor did not fall, or `not_above_ambient`, the mean
+sensor reading was at or below the ambient mean) and the hours from the last heat outside a run to the window's start
+(`none` when there has been no such heat since the last charge). The calibrator keeps this record in memory only
+(`Calibrator.quiet_log`, the last 100 windows); it is not saved. Its estimates are the ones the fit averages. On a
+fixture:
 
 ```sh
 uv run --no-project scripts/backtest.py tests/fixtures/week.json

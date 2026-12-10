@@ -20,7 +20,12 @@ m3) names it.
 
 It replays the history twice through the same code as the setup fit of a config entry
 (`setup_fit.py`) and prints:
-  - the charge error at every closure, with the options as given and with the fitted ones;
+  - the charge error at every closure, with the options as given and with the fitted ones, and
+    per closure the heat outside runs of its interval in K, and the cap steps of the tank
+    sensor (thermocline cap and cold cap) with the K they lowered T_avg, from the replay with
+    the options as given;
+  - the quiet windows of at least 5 hours of the setup fit, with their estimates and the hours
+    since the last heat outside a run;
   - the outputs through every shower;
   - the fitted parameters;
   - the mean absolute charge error with the fitted parameters against the options as given.
@@ -172,6 +177,60 @@ def _fmt(value: float | None, digits: int = 2) -> str:
     return "-" if value is None else f"{value:.{digits}f}"
 
 
+CAP_RULES = frozenset({"thermocline_cap", "cold_cap"})
+
+
+def cap_steps(
+    evaluation: Any,
+    pure: types.SimpleNamespace,
+    after: datetime | None,
+    until: datetime,
+) -> tuple[int, float]:
+    """Return the cap steps of the tank sensor in an interval: their count and the K they lowered T_avg.
+
+    A cap step is a sensor-bound event with the thermocline cap or the cold cap. The K is the fall
+    of T_avg over the event (a raise of T_ch and a cap never share an event).
+
+    Args:
+        evaluation: The replay with fixed options.
+        pure: The loaded pure modules.
+        after: The start of the interval (exclusive), None for the start of the history.
+        until: The end of the interval (inclusive).
+
+    Returns:
+        The number of steps and the K they lowered T_avg.
+    """
+    steps = 0
+    drop = 0.0
+    for event in evaluation.replay.events:
+        if event.kind != pure.model.EventKind.SENSOR_BOUND:
+            continue
+        if (after is not None and event.time <= after) or event.time > until:
+            continue
+        if CAP_RULES.isdisjoint(event.change.get("rules", ())):
+            continue
+        steps += 1
+        drop += max(0.0, event.t_avg_before - event.t_avg_after)
+    return steps, drop
+
+
+def quiet_window_lines(calibrator: Any) -> list[str]:
+    """Return the quiet windows of a calibrator as report lines, with the hours since heat."""
+    lines = [
+        f"{'start (UTC)':<17} {'hours':>6} {'mean C':>7} {'estimate':>9} "
+        f"{'since heat h':>13}  note"
+    ]
+    for window in calibrator.quiet_log:
+        since = window.hours_since_heat
+        lines.append(
+            f"{window.start:%Y-%m-%d %H:%M} {window.hours:>6.1f} "
+            f"{window.mean_sensor:>7.2f} {_fmt(window.estimate, 4):>9} "
+            f"{'none' if since is None else format(since, '.1f'):>13}  "
+            f"{window.reason or ''}"
+        )
+    return lines
+
+
 def shower_sample(
     evaluation: Any, shower: Any, pure: types.SimpleNamespace
 ) -> Any | None:
@@ -267,18 +326,34 @@ def report(result: BacktestResult, pure: types.SimpleNamespace) -> str:
         "Charge errors in K (model T_avg at the run start minus the true one)",
     ]
     lines.append(
+        "heat K: T_avg rise of the heat outside runs of the interval; caps: cap steps of the "
+        "tank sensor in it and the K they lowered T_avg (options as given)"
+    )
+    lines.append(
         f"{'run end (UTC)':<17} {'status':<13} {'hours':>6} {'E kWh':>6} "
-        f"{'given':>7} {'fitted':>7}  note"
+        f"{'given':>7} {'fitted':>7} {'heat K':>7} {'caps':>5} {'cap K':>6}  note"
     )
     fitted_by_end = {c.run_end: c for c in result.fitted.closures}
+    previous_end = None
     for closure in result.given.closures:
         other = fitted_by_end.get(closure.run_end)
         note = closure.reason or ""
+        steps, drop = cap_steps(result.given, pure, previous_end, closure.run_end)
+        previous_end = closure.run_end
+        heat = _fmt(closure.heat) if closure.heat else "-"
         lines.append(
             f"{closure.run_end:%Y-%m-%d %H:%M}   {closure.status:<13} "
             f"{_fmt(closure.hours, 1):>6} {_fmt(closure.energy_kwh):>6} "
-            f"{_fmt(closure.error):>7} {_fmt(other.error if other else None):>7}  {note}"
+            f"{_fmt(closure.error):>7} {_fmt(other.error if other else None):>7} "
+            f"{heat:>7} {steps:>5} {_fmt(drop, 1):>6}  {note}"
         )
+
+    lines += [
+        "",
+        "Quiet windows of at least 5 hours in the setup fit: estimate in 1/h, and the hours from the",
+        "last heat outside a run to the window's start (none: no such heat since the last charge)",
+    ]
+    lines += quiet_window_lines(fit.calibrator)
 
     lines += [
         "",
