@@ -28,12 +28,14 @@ Record the evidence in `private/installation.md`.
 
 Carried over from `harden-sources-and-heat-input`, which counts a counter increase outside a heating run as energy
 only (no charge, no start-up energy), with the heat in the closure equation, while the option "Count heat outside
-heating runs" is on (default off; on for the development installation). No such heat occurred from 2026-10-01 to
-2026-11-06; it is expected in the cooling season.
-- **Evidence.** A heat pump can dump the heat of cooling into the tank with DHW demand off, up to its own setpoint. The
-  hourly statistics of the development installation show the DHW energy counter rising during cooling in June 2026,
-  and it is not known whether that came in DHW runs. The numbers are in `private/installation.md`, section
-  "Evidence for harden-sources-and-heat-input".
+heating runs" is on (default off; on for the development installation).
+- **Heating season.** Heat outside runs occurs from late November 2026 as HTR, heat recovery while the heat pump heats
+  the house. The change `model-htr-heat-and-sensor-cap` (proposed 2026-12-09) models it and checks it live (its group
+  5), and then rewrites this item.
+- **Evidence for the cooling season.** A heat pump can dump the heat of cooling into the tank with DHW demand off, up
+  to its own setpoint. The hourly statistics of the development installation show the DHW energy counter rising
+  during cooling in June 2026, and it is not known whether that came in DHW runs. The numbers are in
+  `private/installation.md`, section "Evidence for harden-sources-and-heat-input".
 - **Check before the cooling season (outside this project).** The heat pump's firmware on the development
   installation now derives the DHW heat power during cooling from the full condensing power. Check that its counter
   matches the heat that reaches the tank (about 1.3 kW in June 2026), since the model trusts the counter.
@@ -77,42 +79,6 @@ Added 2026-11-04 at the user's request, taken out of `add-tank-insights-and-cont
   3. Add the categories to the manifest in hassfest's key order, with a check in `tests/test_manifest.py`, and add
      them to the packaging spec's "Installable through HACS" requirement (a MODIFIED delta).
   4. Verify with `python scripts/lint.py --hassfest`, and after a push the HACS action no longer warns.
-
-## Soften the step at the sensor tolerance
-
-Added 2026-11-19 at the user's request. Evidence: `private/installation.md`, "Tank sensor crossed the tolerance
-with no draw (2026-11-19 15:42, local time)".
-
-- **Problem.** While the tank sensor reads at least `t_ch - delta` only the lower bound applies; one 0.1 K step below
-  it switches to the thermocline cap `t_avg <= t_s_avg + m`, which at the top of the thermocline sits about a quarter
-  of the tank below `t_ch`. On the development installation that dropped T_avg by 10 K (about 3.3 kWh, 68 L of hot
-  water) in one update with no water drawn. `docs/model.md` ("The tolerance is critical") already names the cliff;
-  the only remedy it offers is a larger tolerance, which moves the cliff and does not remove it.
-- **Direction.** Make the cap continuous across the tolerance, so that a reading just below `t_ch - delta` caps the
-  model only a little and the full linear-thermocline cap applies from some band lower (for example `t_ch - 2 * delta`).
-  Alternatives to compare: limit how far one update may lower `t_avg` when no water was drawn since the last update;
-  or apply the cap only after the reading has stayed below the tolerance for some minutes.
-- **Check.** Backtest the exports in `private/history/` for the charge errors (mean absolute and worst) and for the
-  showers where the cap acted (late detection, missed showers), since the cap is what corrects an undetected shower.
-  A softer cap must not let those through. Also try `sensor_tolerance` 2.0 and 2.5 K as a configuration-only baseline.
-  The raw history of 2026-11-19 was purged before it was exported; that event survives only as the figures in
-  `private/installation.md`, so look for new crossings in the exports from 2026-11-25 on.
-
-## Tank sensor cools faster than the charged temperature
-
-Added 2026-11-19 at the user's request, with the item above. Evidence in the same section of
-`private/installation.md`.
-
-- **Problem.** `t_ch` cools with the learned `k`, but the tank sensor fell faster on the development installation:
-  from +0.6 K above `t_ch` just after a charge to level after about 14 hours and 1.5 K below after 27 hours, about
-  0.2 K/h against 0.145 K/h overnight with no draws, and faster with small draws. Without a charge for about a day the
-  sensor crosses `t_ch - delta` with no real draw, and the cap above fires. Likely causes: the thermocline widening
-  by conduction and mixing between charges, heat lost through the sensor sleeve, and small draws that move the
-  thermocline more than the sharp-layer model says.
-- **Direction.** Look at the sensor-minus-`t_ch` gap against time since the charge over all intervals of the exports.
-  If the drift is steady, learn it (K/h, or a width that grows with time since the charge) and widen the tolerance or
-  the thermocline by it, rather than raising the tolerance for every interval. Check whether the setpoint matters:
-  lower charges (a 50 C setpoint) leave less room between `t_ch` and the thermocline.
 
 ## Move the test package and the ruff copy to the target Home Assistant tag
 
@@ -200,3 +166,41 @@ Added 2026-12-09 at the user's request.
   follows a change in flow sooner. Decide whether it is a diagnostic sensor.
 - **Also.** Translated name, README entity table, and a recorder check that it does not write a state on every meter
   reading when the flow is unchanged.
+
+## Closure error when a shower runs into the run start
+
+Added 2026-12-09 at the user's request, out of the scope of `model-htr-heat-and-sensor-cap`. Evidence in
+`private/installation.md`, section "Legionella runs and the positive closure errors (2026-12-09)".
+
+- **Problem.** Large positive charge errors (the model too warm at the run start) follow runs that start during or
+  just after a shower: +6.96 K after 273 L and +7.80 K after 209 L in October (options as given), and +7.24 K and
+  +6.27 K from 2026-11-25. A fit over the closures from 2026-11-25 gives +2.4 K for a shower that ran into the run
+  start. The mechanism is not known.
+- **Not the cause.** The weekly 60 C legionella runs show no overshoot of the supply temperature, and their charged
+  temperature matches the tank sensor at the run end. Two of the four legionella-related closures are also shower
+  closures, so a remaining legionella effect cannot be separated yet.
+- **Direction.** Collect more cases, including Sunday runs. The recorder keeps 15 days, so export every two weeks.
+  Candidates to test: a run starting inside a draw session (how the closure counts the draws during the run), the
+  start-up energy of a run that starts on a freshly cooled bottom, and the shower mix temperature in winter.
+
+## Run the tests on a remote Docker engine instead of the remote test runner
+
+Added 2026-12-10 at the user's request. The remote test runner (`docker/test-runner/`, `scripts/remote_test.py`)
+is no longer deployed on the development machine; a Docker engine in a VM, reached through a Docker context,
+replaces it.
+
+- **Problem.** `scripts/lint.py` picks the remote runner when `private/test-runner.json` exists, and otherwise
+  bind-mounts the Windows checkout path into the uv container. A remote engine cannot resolve that path: it needs
+  the path of the checkout as the engine sees it (a shared folder in the VM). So `python scripts/lint.py` cannot
+  run its pytest step on the development machine, and the full suite has to be started by hand. `--hassfest` still
+  needs the runner. The native Windows fallback is broken as well: with the Home Assistant plugin disabled, the
+  autouse fixture in `tests/conftest.py` asks for `enable_custom_integrations`, so every test errors at setup,
+  against what `docs/development.md` says.
+- **Direction.** Let lint take the engine-side path of the checkout from a git-ignored setting (or an environment
+  variable) and keep the plain `docker` call, so the CLI picks the engine from `DOCKER_CONTEXT`. Run hassfest in a
+  container at the pinned Home Assistant tag on the same engine. Remove `docker/test-runner/`,
+  `scripts/remote_test.py`, the runner branch of `scripts/lint.py` and `scripts/check_on_edit.py`, and their docs
+  (`docs/development.md`, `docs/README.md`), and the runner rebuild step in "Move the test package and the ruff copy
+  to the target Home Assistant tag". Fix or drop the native Windows fallback.
+- **Check.** `python scripts/lint.py` and `python scripts/lint.py --hassfest` run the full suite and hassfest on the
+  engine and exit 0; with no engine answering, lint says so and exits 2.

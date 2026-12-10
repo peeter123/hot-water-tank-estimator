@@ -1,0 +1,208 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Model state is the tank average and the charged temperature
+Each tank SHALL keep two temperatures in degrees Celsius, the tank average T_avg and the charged temperature T_ch of
+its hot layer, and the heat below the hot layer L in kelvin: the part of T_avg that is heat in the tank but not hot
+water at T_ch. The hot-layer average SHALL be `T_hot = T_avg - L`. The cold fraction SHALL be
+`f = (T_ch - T_hot) / (T_ch - T_cold)`, limited to 0-1, and SHALL be 0 when T_ch is not above T_cold. T_avg and T_ch
+SHALL be exposed as temperature sensors, and L as the attribute `heat_below_hot_layer` of the tank average sensor, in
+kWh (`L * 1.163 * V / 1000`).
+
+#### Scenario: Cold fraction
+- **WHEN** T_ch is 57 C, T_avg 50 C, L 0 K and T_cold 14 C
+- **THEN** the cold fraction is 7 / 43 = 0.163
+
+#### Scenario: Cold fraction with heat below the hot layer
+- **WHEN** T_ch is 57 C, T_avg 50 C, L 3 K and T_cold 14 C on a 285 L tank
+- **THEN** T_hot is 47 C, the cold fraction is 10 / 43 = 0.233, and the attribute reads 3 * 1.163 * 285 / 1000 =
+  0.99 kWh
+
+### Requirement: The temperatures stay within physical bounds
+After every update, the model SHALL keep `T_cold <= T_avg <= T_ch <= T_max`, where T_max is the configured maximum
+tank temperature, and `0 <= L <= T_avg - T_cold`. When T_avg reaches T_ch, L SHALL be 0, because a tank whose average
+is at the charged temperature holds no water below it.
+
+#### Scenario: Draws on an empty tank
+- **WHEN** T_cold is 14 C, T_avg 14.2 C, and a draw would lower it by 1 K
+- **THEN** T_avg becomes 14 C
+
+#### Scenario: Draw takes the heat below an empty hot layer
+- **WHEN** T_cold is 14 C, T_avg 20 C, L 5 K and T_ch 50 C, and a draw lowers T_avg by 2 K
+- **THEN** T_avg is 18 C and L is 4 K, because L cannot exceed T_avg - T_cold
+
+### Requirement: Heat outside a heating run raises the tank average
+While the option "Count heat outside heating runs" is on (default off), each energy counter increase of dE kWh while
+no heating run is active, and more than 10 minutes after the last run ended, SHALL raise T_avg by
+`dE * 1000 / (1.163 * V)` kelvin, with no start-up energy and no charge. The same rise SHALL be added to L, so the
+heat counts as energy but not as hot water. When T_avg then exceeds T_ch, T_ch SHALL rise to T_avg and L SHALL be 0.
+Without an energy counter, heat power above the power threshold SHALL count the same way, integrated over time. While
+the option is off, such heat SHALL be dropped.
+
+#### Scenario: Heat of cooling with the DHW demand off
+- **WHEN** the option is on, a heating-active binary sensor is off, a 285 L tank holds T_avg 45.0 C, T_ch 55.0 C and
+  L 0 K, and the counter rises by 1.3 kWh
+- **THEN** T_avg is 45.0 + 1300 / (1.163 * 285) = 48.9 C, L is 3.9 K, T_ch stays 55.0 C, no charge happens, and the
+  tank water litres do not change
+
+#### Scenario: Heat recovery while the heat pump heats the house
+- **WHEN** the option is on, no run is active, a 285 L tank holds T_avg 40.0 C, T_ch 55.0 C and L 2.0 K, and the
+  counter rises by 0.5 kWh over an hour
+- **THEN** T_avg is 40.0 + 500 / (1.163 * 285) = 41.5 C and L is 3.5 K, so T_hot stays 38.0 C
+
+#### Scenario: Heat outside a run reaches the charged temperature
+- **WHEN** the option is on, no run is active, T_avg is 54.0 C, T_ch 55.0 C and L 0 K on a 285 L tank, and the
+  counter rises by 1.0 kWh
+- **THEN** T_avg and T_ch are both 54.0 + 3.02 = 57.0 C and L is 0 K
+
+#### Scenario: Counter lag after a run
+- **WHEN** a run of at least 15 minutes ended 4 minutes ago and the counter rises by 0.2 kWh
+- **THEN** T_avg and L do not change, and the 0.2 kWh counts towards that run's closure
+
+#### Scenario: Power below the threshold
+- **WHEN** the option is on, only a heat power sensor and a heating-active binary sensor are configured, the binary
+  sensor is off, and the power reads 40 W for an hour with a threshold of 100 W
+- **THEN** T_avg does not rise
+
+#### Scenario: Option off
+- **WHEN** the option is off, a heating-active binary sensor is off, and the counter rises by 1.3 kWh
+- **THEN** T_avg, T_ch and L do not change, as for a counter that also measures space heating
+
+### Requirement: A tank is charged at the end of a heating run
+When a heating run of at least 15 minutes ends, T_avg and T_ch SHALL both be set to the charged temperature, and L
+SHALL be 0, because the run has mixed the tank above the heat source. When flow and return temperature sensors are
+configured, the charged temperature SHALL be the highest mean of their readings over the 2 minutes before the run
+ended, where the reading in force at the start of those 2 minutes counts as well. Otherwise, or when flow and return
+have no reading with both values in that window, it SHALL be the tank sensor's reading.
+
+#### Scenario: Run ends below the setpoint
+- **WHEN** a run ends, and over its last 2 minutes the highest mean of flow and return was (52.2 + 48.4) / 2 = 50.3 C
+- **THEN** T_avg and T_ch become 50.3 C, L becomes 0 K, and the cold fraction is 0
+
+#### Scenario: No flow and return sensors
+- **WHEN** a run ends with no flow and return sensors configured, and the tank sensor reads 58.0 C
+- **THEN** T_avg and T_ch become 58.0 C
+
+#### Scenario: Charged temperature unavailable
+- **WHEN** a run ends while neither the flow and return readings nor the tank sensor are available
+- **THEN** T_avg, T_ch and L keep their modelled values
+
+### Requirement: Standing loss cools both temperatures
+At least every 5 minutes, T_avg and T_ch SHALL each drop by `k * (T - T_ambient) * dt` kelvin, where T is the value
+itself, k the loss coefficient per hour, T_ambient the ambient temperature in use and dt the hours since the last
+loss step. There SHALL be no loss below T_ambient. L SHALL drop by `k * L * dt`, so the heat below the hot layer
+loses its share of the loss.
+
+#### Scenario: One hour of standing loss
+- **WHEN** T_avg and T_ch are 57 C, T_ambient 20 C and k 0.004 per hour, and one hour passes with no draw or heat
+- **THEN** both drop by 0.004 * 37 = 0.148 K
+
+#### Scenario: Cooler room from an ambient sensor
+- **WHEN** T_avg and T_ch are 57 C, the ambient sensor reads 15 C and k is 0.004 per hour, and one hour passes with
+  no draw or heat
+- **THEN** both drop by 0.004 * 42 = 0.168 K
+
+#### Scenario: Loss of the heat below the hot layer
+- **WHEN** L is 5 K and k 0.004 per hour, and one hour passes with no draw or heat
+- **THEN** L drops by 0.004 * 5 = 0.02 K
+
+### Requirement: Sensor still at the charged temperature bounds the cold fraction from above
+While heating is not active, if the tank sensor reads at least `T_ch - tolerance`, the cold layer is below the
+sensor. The cold fraction SHALL then be at most `h - w / 2`, limited to 0-1. Here h is the sensor height as a
+fraction of the tank (from the bottom) and w the thermocline width as a fraction of the tank. So T_hot SHALL be at
+least `T_ch - (h - w / 2) * (T_ch - T_cold)`. A rise of T_hot to that floor SHALL come first from L, which moves into
+the hot layer with T_avg unchanged, and only the rest SHALL raise T_avg.
+
+#### Scenario: Model drew too much
+- **WHEN** heating is off, h is 0.5, w 0.35, the tolerance 1.5 K, T_ch 57 C, T_cold 14 C, the sensor reads 57 C,
+  T_avg is 40 C and L 0 K
+- **THEN** T_avg becomes 57 - 0.325 * 43 = 43.0 C
+
+#### Scenario: Sensor confirms heat below the hot layer as hot water
+- **WHEN** the same holds but T_avg is 42 C and L 4 K, so T_hot is 38 C
+- **THEN** L becomes 0 K and T_avg 43.0 C: 4 K of the 5.0 K rise moves from L and 1.0 K is new heat
+
+### Requirement: Sensor at the cold temperature bounds the cold fraction from below
+While heating is not active, if the tank sensor reads at most `T_cold + tolerance`, the cold layer has passed the
+sensor. The cold fraction SHALL then be at least `h + w / 2`, limited to 0-1, so T_hot SHALL be at most
+`T_ch - (h + w / 2) * (T_ch - T_cold)`. The lowering of T_hot SHALL be split as the requirement "A cap step removes
+only the heat that recent draws can explain" says.
+
+#### Scenario: Tank emptied past the sensor
+- **WHEN** heating is off, h is 0.5, w 0.35, the tolerance 1.5 K, T_ch 57 C, T_cold 14 C, the sensor reads 15 C,
+  T_avg is 33 C and L 0 K, and the water drawn in the 30 minutes before can explain at least 5 K
+- **THEN** T_avg becomes 57 - 0.675 * 43 = 28.0 C and L stays 0 K
+
+### Requirement: Sensor in the thermocline caps the tank average
+While heating is not active, when the sensor reads between those two cases, the thermocline has reached it. T_hot
+SHALL then be at most `T_ch - q * (T_ch - (T_s_avg + margin))`, where:
+- `s = (T_sensor - T_cold) / (T_ch - T_cold)`;
+- `f_lo = h - w / 2` and `f_hi = h + w / 2`, each limited to 0-1;
+- cold fraction `f_s = f_hi - s * (f_hi - f_lo)`, which is `h + w / 2 - s * w` when neither is limited;
+- sensor average `T_s_avg = T_ch - f_s * (T_ch - T_cold)`;
+- `q = ((T_ch - tolerance) - T_sensor) / tolerance`, limited to 0-1, so the cap grows from nothing at
+  `T_ch - tolerance` to the full linear cap at `T_ch - 2 * tolerance`.
+
+The model SHALL NOT be raised towards T_s_avg, because the thermocline widens during long draws and the linear
+reading then overstates the hot water left. The lowering of T_hot SHALL be split as the requirement "A cap step
+removes only the heat that recent draws can explain" says.
+
+#### Scenario: Sensor falling during a long shower
+- **WHEN** heating is off, h is 0.5, w 0.35, the margin 2 K, the tolerance 1.5 K, T_ch 57 C, T_cold 14 C, the
+  sensor reads 40 C, T_avg is 41 C and L 0 K, and the water drawn in the 30 minutes before can explain at least 2 K
+- **THEN** q is 1, T_s_avg is 57 - (0.675 - 0.6047 * 0.35) * 43 = 37.1 C, T_avg becomes 39.1 C and L stays 0 K
+
+#### Scenario: Model below the sensor reading
+- **WHEN** the same holds but T_avg is 33 C
+- **THEN** T_avg stays 33 C
+
+#### Scenario: Sensor just past the tolerance
+- **WHEN** heating is off, h 0.5, w 0.35, the margin 2 K, the tolerance 1.5 K, T_ch 57 C, T_cold 14 C, T_avg 53 C
+  and L 0 K, no water was drawn in the 30 minutes before, and the sensor reads 54.75 C
+- **THEN** q is 0.5, the linear cap is 57 - 0.3433 * 43 + 2 = 44.2 C, the cap is 57 - 0.5 * 12.8 = 50.6 C, T_avg
+  stays 53 C and L becomes 2.4 K, so T_hot is 50.6 C
+
+#### Scenario: Sensor reading one step lower
+- **WHEN** the same holds, after that cap, and the sensor reads 54.65 C
+- **THEN** q is 0.567 and the cap moves to 57 - 0.567 * 12.8 = 49.7 C, a change of 0.9 K for a 0.1 K step in the
+  reading
+
+### Requirement: Sensor above the charged temperature raises it
+While heating is not active, if the tank sensor reads more than `T_ch + tolerance`, T_ch SHALL be raised to the
+sensor reading, and T_hot SHALL rise by the same step, which keeps `T_ch - T_hot`, so the outputs do not fall when
+heat arrives. That rise SHALL come first from L, then from the metered heat that raised T_avg directly without a
+charge (heat of short runs and of runs without a charged temperature) since the last charge or manual reset, as far
+as an earlier raise has not used it. Only the rest SHALL raise T_avg. This covers heat the model does not see, such
+as a backup heater without a meter, without counting metered heat twice.
+
+#### Scenario: Unmetered heat
+- **WHEN** heating is off, the tolerance is 1.5 K, T_ch is 50 C, T_avg 45 C, L 0 K and the sensor reads 55 C
+- **THEN** T_ch becomes 55 C and T_avg 50 C
+
+#### Scenario: Sensor sees heat outside a run
+- **WHEN** heating is off, the tolerance is 1.5 K, T_ch is 50 C, T_avg 45 C and L 0 K, heat outside a run then
+  raises T_avg by 3 K to 48 C and L to 3 K, and the sensor reads 55 C
+- **THEN** T_ch becomes 55 C, L 0 K and T_avg 50 C, because 3 K of the 5 K step was in the tank already
+
+## ADDED Requirements
+
+### Requirement: A cap step removes only the heat that recent draws can explain
+When the thermocline cap or the cold cap lowers T_hot by a step x, T_avg SHALL drop by at most the draw capacity D,
+and the rest `x - D` SHALL be added to L. D is the sum over the water drawn in the 30 minutes before of
+`dV * (T_ch - T_cold) / V` less the drop the model already applied for that water, less what earlier cap steps took
+from it, at least 0. The sensor-bound event SHALL record both parts.
+
+#### Scenario: Sensor falls with no water drawn
+- **WHEN** a 285 L tank holds T_ch 57 C, T_avg 41 C and L 0 K, T_cold is 14 C, no water was drawn in the 30 minutes
+  before, and the thermocline cap is 39.1 C
+- **THEN** T_avg stays 41 C and L becomes 1.9 K, so T_hot is 39.1 C, and the event records 0 K removed and 1.9 K
+  mixed
+
+#### Scenario: Small draw before the sensor falls
+- **WHEN** the same holds but 12 L were drawn in the 30 minutes before as other draws at a hot share of 0.2
+- **THEN** D is 12 * 0.8 * 43 / 285 = 1.45 K, T_avg becomes 41 - 1.45 = 39.6 C and L 0.5 K, so T_hot is 39.1 C
+
+#### Scenario: Capacity used by an earlier step
+- **WHEN** after that step the sensor falls further and the cap lowers T_hot by another 1 K with no new water drawn
+- **THEN** T_avg stays 39.6 C and L becomes 1.5 K, because the 12 L were fully used

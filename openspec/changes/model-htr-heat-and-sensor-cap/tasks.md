@@ -1,0 +1,136 @@
+# Tasks
+
+Read these before each group:
+- `AGENTS.md`, `openspec/config.yaml` and `docs/development.md`;
+- this change's proposal and design;
+- its specs: `specs/tank-model/spec.md` and `specs/calibration/spec.md`, and the requirements they modify in
+  `openspec/specs/`.
+
+Each group runs in a fresh session and is committed on its own by the apply workflow. So each group must leave
+`python scripts/lint.py` and the tests passing.
+
+Applies to every group:
+- Nothing installation-specific enters a tracked file. Entity IDs, history and results of the development
+  installation stay in `private/`. Fixtures use made-up entity IDs.
+- Never read or print `%USERPROFILE%\.ha_token`. Scripts read it themselves.
+- Live Home Assistant steps (deploy, restart) run only in the tasks that name them. They run after the user
+  authorizes them in the session, through the config workspace's `scripts/deploy.ps1` (path in
+  `private/installation.md`) or the home-assistant MCP server.
+- Documentation follows the "Documentation" section of `AGENTS.md`, in the same group as the change it describes.
+  There are no line-number citations, and superseded text is removed.
+- Numbers in tests come from the spec scenarios. A test named after a scenario checks that scenario's numbers.
+- `STATE_VERSION` stays the same. Every new store key is read with a default, and a store saved by this change loads
+  in 0.2.0 (design decision 5). The group that adds a key tests both directions.
+- Backtests use the settings of design decision 6: volume 285 L, sensor height 0.58, map file
+  `private/analysis/stem_roles.json`, options `{"sensor_tolerance": 1.5, "outside_heat": true}`, on
+  `private/history/2026-10-01_2026-10-31` and `private/history/2026-11-25_2026-12-09`. Outputs go to
+  `private/analysis/` with the date and the group in the name.
+
+## 1. Backtest reporting and baseline
+
+- [ ] 1.1 Extend `scripts/backtest.py` so each closure line shows the heat outside runs of its interval in K (the
+  closure's stored heat). Verify: a test in `tests/test_backtest.py` with a replay that has 1.0 kWh of heat outside a
+  run on a 285 L tank shows 3.02 K on that closure, and the 2026-11-25 export shows 4.1 K on the closure of
+  2026-11-27 13:05 UTC.
+- [ ] 1.2 Let the calibrator keep, in memory only, a record of each closed quiet window (start, end, mean sensor,
+  estimate or the reason it gave none), and add to `scripts/backtest.py` a list of these windows with the hours since
+  the last heat outside a run (or "none" since the last charge). Verify: a test with two windows, one after heat
+  outside a run, lists both with the right hours, and the 2026-11-25 export lists windows that include the 10
+  estimates of the 2026-12-09 output `private/analysis/backtest_2026-12-09_tol1.5_2026-11-25.txt`.
+- [ ] 1.3 Add to each closure line the number of cap steps (thermocline cap and cold cap) of its interval and the K
+  they lowered T_avg. Verify: a test with one thermocline cap step of 1.9 K shows 1 step and 1.9 K.
+- [ ] 1.4 Describe the new report parts in "The backtest" of `docs/model.md`. Verify: `python scripts/lint.py` passes.
+- [ ] 1.5 Run the backtest at this group's code on both exports and save the outputs as the baseline of this change.
+  Record in `private/installation.md` (dated) the mean and worst charge errors, the closures with heat outside runs
+  and their cap steps, and the quiet windows. Verify: the charge errors equal those of the 2026-12-09 outputs (the
+  group only adds reporting), and the summary is in `private/installation.md`.
+
+## 2. Heat below the hot layer
+
+- [ ] 2.1 Add L to the model state in `model.py`: `T_hot = T_avg - L`, the cold fraction and every output from
+  T_hot, the bounds `0 <= L <= T_avg - T_cold` and L = 0 when T_avg reaches T_ch, and the store key
+  `heat_below_hot_layer` (default 0). The caps act on T_hot and still lower T_avg by their whole step (group 3 splits
+  them). Verify: tests for the scenarios "Cold fraction", "Cold fraction with heat below the hot layer" and "Draw
+  takes the heat below an empty hot layer", and a store round trip in both directions (a store without the key loads
+  with L = 0; a store with it loads in the 0.2.0 `from_dict`, which ignores unknown keys).
+- [ ] 2.2 Send heat outside a run to L as well as T_avg, and take it out of the uncredited heat. The heat event
+  records `below_hot_layer`. Verify: tests for the scenarios "Heat of cooling with the DHW demand off", "Heat
+  recovery while the heat pump heats the house", "Heat outside a run reaches the charged temperature", "Counter lag
+  after a run" and "Option off", also with a power sensor instead of a counter.
+- [ ] 2.3 Clear L at a charge, and cool it by `k * L * dt` in the loss step. Verify: tests for the scenarios "Run
+  ends below the setpoint", "Charged temperature unavailable" and "Loss of the heat below the hot layer".
+- [ ] 2.4 Let the lower bound and the raise rule take a rise of T_hot from L first, recorded as `from_below` in the
+  sensor-bound event. Verify: tests for the scenarios "Model drew too much", "Sensor confirms heat below the hot layer
+  as hot water", "Unmetered heat" and "Sensor sees heat outside a run".
+- [ ] 2.5 Add the attribute `heat_below_hot_layer` (kWh, 2 decimals) to "Tank average temperature", and L to the
+  diagnostics state. Verify: tests in `tests/test_entities.py` and `tests/test_diagnostics.py` for 3 K on a 285 L
+  tank giving 0.99 kWh.
+- [ ] 2.6 Update the docs: in `docs/model.md` "Two layers", "Heat input", "Charging at the end of a run", "Standing
+  loss" and "The tank sensor as a measurement" (lower bound and raise); in `README.md` the attribute in the entity
+  table and the option text of "Count heat outside heating runs" (heat recovery while the heat pump heats the house,
+  besides the heat of cooling; the heat counts as energy, not as hot water, until the sensor or a charge shows it).
+  Verify: `python scripts/lint.py` passes, `tests/test_readme.py` included.
+- [ ] 2.7 Backtest both exports at this group's code and record in `private/installation.md` (dated) the errors
+  against the group 1 baseline. Verify: the outputs exist, and the summary names each closure after heat outside runs.
+
+## 3. Cap steps: split and band
+
+- [ ] 3.1 Add the draw capacity: the model keeps the water drawn in the last 30 minutes (constant
+  `CAP_DRAW_MINUTES = 30` in `const.py`) with each draw's remaining capacity, `dV * (T_ch - T_cold) / V` less the drop
+  applied for it. A cap step lowers T_avg by at most the capacity, uses it up, and adds the rest to L. The event
+  records `removed` and `mixed`. Verify: tests for the scenarios "Sensor falls with no water drawn", "Small draw
+  before the sensor falls", "Capacity used by an earlier step" and "Tank emptied past the sensor".
+- [ ] 3.2 Make the thermocline cap continuous with q over one tolerance below `T_ch - tolerance`. Verify: tests for
+  the scenarios "Sensor falling during a long shower", "Model below the sensor reading", "Sensor just past the
+  tolerance" and "Sensor reading one step lower".
+- [ ] 3.3 Split the cap columns of `scripts/backtest.py` into K removed and K mixed. Verify: the group 1 test shows
+  1.9 K mixed and 0 K removed for a step with no water drawn.
+- [ ] 3.4 Update the docs: `docs/model.md` "The tank sensor as a measurement" (the band, the split, the 30 minutes
+  with their evidence, and the removed text on the tolerance as the only remedy), and any README text on the cap
+  (troubleshooting, "How the estimate updates"). Verify: `python scripts/lint.py` passes.
+- [ ] 3.5 Backtest both exports with a draw window of 15, 30 and 60 minutes, by a script in `private/analysis/` that
+  sets the constant before the replay. Record in `private/installation.md` (dated) a table of the mean and worst
+  errors, given and fitted, against the group 1 baseline and group 2, and the closures after heat outside runs.
+  Verify: the outputs exist and the table is recorded.
+- [ ] 3.6 User review: show the table of 3.5 against the acceptance of design decision 6. Record the user's decision
+  on the draw window and the band with its date here. If the user picks another window, change the constant, its
+  docs and tests in this group. Verify: the decision is recorded, and lint and tests pass.
+
+## 4. Quiet windows after heat outside a run
+
+- [ ] 4.1 With the window list of the backtest, check design decision 4 on both exports: list every quiet window with
+  the hours since the last heat outside a run, and whether the windows the new rule removes are the ones with the high
+  estimates, and the rest lie in 0.0033-0.0051 per hour. Record in `private/installation.md` (dated). Verify: the
+  list and the conclusion are recorded.
+- [ ] 4.2 User review: show the result of 4.1. If it does not support the rule, stop and update this change before
+  4.3. Record the decision with its date here. Verify: the decision is recorded.
+- [ ] 4.3 In `calibration.py`, open no quiet window after heat outside a run until the next charge, and end an open
+  window at such heat. The flag is saved with the calibration state (default off). Verify: tests for the scenarios
+  "Settle after heat outside a run", "Night after heat outside a run", "Heat outside a run during a window" and
+  "Next interval without heat outside a run", and a store round trip in both directions.
+- [ ] 4.4 Update "Learning" in `docs/model.md` and the README's calibration text where it names the quiet windows.
+  Verify: `python scripts/lint.py` passes.
+- [ ] 4.5 Backtest both exports at this group's code and record in `private/installation.md` (dated) the quiet-window
+  estimates, the loss coefficient and the errors, against group 3. Verify: the outputs exist and the summary is
+  recorded.
+
+## 5. Live installation
+
+- [ ] 5.1 With the user's explicit authorization: deploy with the config workspace's `scripts/deploy.ps1` and
+  restart Home Assistant. Verify through the diagnostics that the entry loads, the state has `heat_below_hot_layer`,
+  and the log has no errors from the integration. Record in `private/installation.md` (dated).
+- [ ] 5.2 After the next night with heat outside a run (reading only): check in the diagnostics and the history that
+  L grew by that heat, the tank water litres did not rise with it, and the cap steps record mixing. Record the numbers
+  in `private/installation.md`. Verify: the record names the night and the numbers.
+- [ ] 5.3 After at least 3 closures: compare their charge errors (diagnostics) with the group 1 baseline. Record in
+  `private/installation.md`, and in `docs/model.md` any new learning, without installation-specific IDs. Verify: the
+  record exists, and `python scripts/lint.py` passes.
+- [ ] 5.4 Update the backlog item "Live check carried over: heat outside a heating run" with the result of 5.2, so it
+  keeps only the cooling-season check. User review: record the user's verdict on the live result with its date here.
+  Verify: `openspec/backlog.md` and this task hold the result.
+
+## Workflow follow-up
+
+- One fresh Opus review of the whole change, then sync the specs and archive the change.
+- Export the recorder history at least every two weeks while the change is open, because the recorder keeps only 15
+  days.

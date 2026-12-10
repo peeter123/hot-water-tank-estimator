@@ -1,0 +1,169 @@
+# Design
+
+## Context
+
+See proposal.md for the evidence. The model state is two temperatures, T_avg (energy) and T_ch (the hot layer), and
+everything the user sees (tank water litres, shower litres, charge level) comes from the cold fraction
+`f = (T_ch - T_avg) / (T_ch - T_cold)`. A single number therefore carries both the energy and the hot water. That
+works while every joule above the cold water is hot water at T_ch, which a charge establishes and a draw from the top
+keeps. It fails for heat that enters low in the tank below T_ch: HTR, and the mixing that widens the thermocline
+between charges.
+
+Current behaviour that matters here:
+- With the option on, heat outside a run raises T_avg, so f falls and the litres rise.
+- The sensor bounds act on T_avg. The thermocline cap lowers T_avg in one step once the reading is more than the
+  tolerance below T_ch. The closure (calibration) compares the bounded T_avg at the run start with the true start
+  average, while learning uses the plain balance without the bounds.
+- Quiet windows already end at heat outside a run, and open 1 hour after it, when the option is on.
+
+Symbols as in `docs/model.md`; new: L (heat below the hot layer, K of tank), `T_hot = T_avg - L`, D (draw capacity,
+K), q (cap share in the band, 0-1).
+
+## Goals / Non-Goals
+
+**Goals:**
+- Keep the HTR energy in the model, so the next closure is not 0.8 K too cold per K of HTR heat.
+- Keep the hot water litres honest while HTR or drift mixes the layer at the sensor.
+- No step of tens of litres for a 0.1 K step in the sensor reading.
+- A loss coefficient learned from windows that HTR mixing did not touch.
+
+**Non-Goals:**
+- A temperature for the water below the hot layer, or a second zone. L is energy only.
+- Learning what share of the counted HTR energy reaches the tank (about 0.82 on the development installation).
+- Short runs: their heat still raises the hot layer directly, as now.
+- New options or entities. The new constants are fixed and documented.
+
+## Decisions
+
+### 1. A scalar "heat below the hot layer" L, in kelvin of the whole tank
+
+T_avg keeps meaning the energy (`V * 1.163 * T_avg` Wh above 0 C). L is the part of it that is not hot water at T_ch,
+and the litres use `T_hot = T_avg - L`. Bounds: `0 <= L <= T_avg - T_cold`, and L is 0 when T_avg reaches T_ch.
+
+How each event treats L (spec: tank-model):
+
+| Event | T_avg | L |
+|---|---|---|
+| Heat outside a run, dE kWh | `+ dE * 1000 / (1.163 * V)` | the same rise |
+| Draw (mixed or other) | drops as now | unchanged (water leaves from the top), then clamped |
+| Standing loss, dt h | `- k * (T_avg - T_amb) * dt` as now | `- k * L * dt` |
+| Charge | charged temperature | 0 |
+| Lower bound raises T_hot by x | `+ max(0, x - L)` | `- min(x, L)` |
+| Sensor above T_ch, step x | `+ max(0, x - L - credit)` | `- min(x, L)` |
+| Cap lowers T_hot by x | `- min(x, D)` | `+ (x - min(x, D))` |
+
+- **Why a scalar and not a zone.** No sensor measures the water below the hot layer, so its temperature cannot be
+  checked. A second zone needs that measurement and more parameters; it stays with the backlog item
+  `add-second-heat-source`.
+- **Why the option stays on.** Turning it off drops real heat. Over the 10 closures from 2026-11-25, the charge error
+  falls by 0.82 K per K of counted HTR heat (option off), so most of that heat reaches the tank.
+- **Why L moves first when the sensor shows hot water.** Heat of cooling dumped at the coil for hours can heat the
+  tank above the coil to T_ch. The lower bound (sensor still at T_ch) and the raise rule (sensor above T_ch) then show
+  that the heat is hot water, and taking it from L avoids counting it twice. The existing "uncredited heat" of short
+  runs and of runs without a charged temperature stays, but heat outside a run no longer goes into it, because it is
+  now in L.
+- **Loss on L.** `k * L * dt` gives L its share of the loss, so T_hot carries only its own. It is small (0.02 K/h at
+  L = 5 K) and keeps L from outliving the energy it stands for.
+- **Alternatives considered.** Suspending the cap while heat comes in outside a run: rejected, because the litres
+  would still rise with HTR heat that is not hot water, and the cap would stop correcting real draws for hours.
+  Learning a drift rate for the sensor: rejected by the analysis, because the excess fall ranges from 0.02 to 0.3 K/h
+  per interval and depends on HTR and draws.
+
+### 2. A cap step removes energy only as far as recent water can explain it
+
+D is the sum over the water drawn in the 30 minutes before the step of `dV * (T_ch - T_cold) / V` (the most a litre
+can take: hot water at T_ch out, cold water in), less the drop the model already applied for that water, less what
+earlier cap steps used. The rest of the step goes to L.
+
+- **Why.** The house water meter sees every litre that leaves the tank. When the sensor falls with no water drawn,
+  no energy left the tank apart from the standing loss, which the model already applies. The sensor saw mixing. The
+  cap still lowers T_hot, because the hot water above the sensor really shrank.
+- **Why 30 minutes.** The sensor follows a draw within minutes. On 2026-11-19 a 12 L draw ended at 15:38 and the
+  crossing came at 15:42. In the shower of 2026-10-29 the sensor fell from 54.0 to 50.0 C within 12 minutes of the
+  start. 30 minutes covers a long shower and the sensor's lag. Group 3 backtests 15, 30 and 60 minutes, and the user
+  picks.
+- **Alternatives considered.** Capacity since the last charge: rejected, because other draws leave 0.8 of each
+  litre's capacity (share 0.2), so about 12 K a day accumulates and nothing is ever mixing. A rule of "no water since
+  the last step": rejected, because the 12 L draw of 2026-11-19 would then license a 10 K removal.
+
+### 3. The thermocline cap grows over one tolerance below the tolerance
+
+`q = ((T_ch - tolerance) - T_sensor) / tolerance`, limited to 0-1, and the cap on T_hot is
+`T_ch - q * (T_ch - (T_s_avg + margin))`.
+
+- **Why.** It is continuous: at q = 0 the cap is T_ch, which never binds, and at q = 1 it is the existing linear cap.
+  The reading of 2026-11-19 (52.4 C, 1.54 K below T_ch 53.94 C) now gives q = 0.03 and a cap 0.4 K below T_ch,
+  which does not bind at T_avg 50.2 C, instead of lowering T_avg by 10 K.
+  A 0.1 K step anywhere in the band moves the cap by `0.1 / tolerance * (T_ch - linear cap)`, under 1 K for the
+  development installation's numbers.
+- **Why one tolerance wide.** The tolerance is already the user's statement of how far the sensor may sit below T_ch
+  without meaning anything. Using it again adds no new setting, and a user who widens it widens the band. During a
+  shower the sensor falls about 0.3 K/min (2026-10-29), so the band delays the full cap by about 5 minutes. The
+  shower itself is counted as a mixed draw meanwhile.
+- **Alternatives considered.** Limiting how far one update may lower T_avg: rejected, because it only spreads the
+  same wrong energy loss over time. Requiring the reading to stay below the tolerance for some minutes: rejected,
+  because it delays every correction and still steps afterwards.
+
+### 4. No quiet window after heat outside a run until the next charge
+
+- **Why.** In hour pairs with no water, the sensor fell faster than T_ch by a median of 0.88 K/h with at least 0.2 kWh
+  of HTR, and 0.009 K/h without HTR. The quiet-window estimates from 2026-11-25 ranged up to 0.0077 per hour. The
+  backtest gave the same estimates with the option on (where windows already end at heat outside a run) as with it
+  off, so the high estimates come from windows after the heat, while the mixing goes on. Waiting until the next charge
+  covers that.
+- **Cost.** In the heating season most nights have HTR, so few new estimates come in. k stays at the mean of the last
+  10 estimates (the stored list), which is the October range on the development installation.
+- **Check.** Group 4 lists every quiet window of the exports with the time since the last heat outside a run, and
+  checks that the remaining estimates fall in the October range (0.0033-0.0051). If they do not, the rule goes back to
+  the user before it is built.
+
+### 5. Visibility and storage
+
+- The model's stored state gains `heat_below_hot_layer` (K); a store without it loads with 0, and 0.2.0 ignores it.
+- "Tank average temperature" gets the attribute `heat_below_hot_layer` in kWh (`L * 1.163 * V / 1000`, 2 decimals),
+  through the description's `attributes_fn`. The diagnostics state shows L.
+- Events: heat outside a run records `below_hot_layer` (K added to L). A sensor-bound event records `removed` and
+  `mixed` (K) for a cap step, and `from_below` (K taken from L) for the lower bound and the raise.
+- `scripts/backtest.py` reports per closure the heat outside runs (K) and the cap steps of its interval (count, K
+  removed, K mixed), and a list of quiet windows (start, hours, estimate, hours since heat outside a run, or none).
+
+### 6. Acceptance by backtest
+
+Baseline: the backtests of 2026-12-09 at the 0.2.0 code, volume 285 L, sensor height 0.58, tolerance 1.5 K, option
+on (`private/analysis/backtest_2026-12-09_tol1.5_*.txt`). Mean absolute charge error, given and fitted: October
+4.06 / 1.51 K, 2026-11-25 to 2026-12-09 3.59 / 3.53 K. The closures after HTR, given: 2026-11-27 -1.47, 2026-11-29
+09:29 -1.68, 2026-12-04 -6.64, 2026-12-05 -1.23 K.
+
+After groups 2 and 3, the closures after HTR are expected to move towards 0, and somewhat above it, because about
+18 % of the counted HTR energy did not reach the tank. The December mean error is expected to fall and October's not
+to rise by more than 0.1 K. October has no HTR, so only the band and the split act there. A result outside these is
+a user decision before the group is committed.
+
+## Risks / Trade-offs
+
+- [The counter overstates the HTR heat by about 18 %] → The model ends a little warm after HTR nights (about +2 K
+  after the 3.66 kWh night), against -6.6 K now. Learning that share is a non-goal and a possible follow-up.
+- [The litres drop during an HTR night, as the sensor falls] → That is the hot water above the sensor shrinking. The
+  lower bound returns the heat from L if the sensor recovers, and the next charge resets it. The live check watches
+  one HTR night.
+- [A real undetected loss of energy with no water metered, such as a leak past the meter] → It is counted as mixing.
+  A leak is outside what the model can see in any case.
+- [Fewer loss estimates in the heating season] → k keeps the stored mean. A recalibration (setup fit) replays the
+  same rule, so it cannot learn k from HTR nights either.
+- [Users without HTR] → Cap steps with no water drawn now keep the energy. In the drift analysis 2 of 20 crossings
+  had no water in the hour. Their closures are expected to improve, and the October backtest guards this.
+- [The band delays the full cap] → By about 5 minutes in a shower, while the mixed draw is counted anyway.
+
+## Migration Plan
+
+1. Deploy with the config workspace's deploy script and restart Home Assistant (user authorization). The stored
+   state loads with L = 0. The next HTR heat fills it.
+2. Verify with the diagnostics right after the restart, then over the next HTR night and the closures of the
+   following days (group 5).
+3. Rollback: deploy the 0.2.0 release and restart. 0.2.0 ignores the new state field, and L's energy stays in T_avg,
+   which is what 0.2.0 does anyway.
+
+## Open Questions
+
+- Whether the share of counted HTR heat that reaches the tank is stable enough to learn. More HTR intervals answer it,
+  without changing this design.
