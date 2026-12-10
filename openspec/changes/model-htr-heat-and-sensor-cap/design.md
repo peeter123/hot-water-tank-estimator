@@ -122,8 +122,12 @@ earlier cap steps used. The rest of the step goes to L.
 - The model's stored state gains `heat_below_hot_layer` (K); a store without it loads with 0, and 0.2.0 ignores it.
 - "Tank average temperature" gets the attribute `heat_below_hot_layer` in kWh (`L * 1.163 * V / 1000`, 2 decimals),
   through the description's `attributes_fn`. The diagnostics state shows L.
-- Events: heat outside a run records `below_hot_layer` (K added to L). A sensor-bound event records `removed` and
-  `mixed` (K) for a cap step, and `from_below` (K taken from L) for the lower bound and the raise.
+- Events: heat outside a run records `below_hot_layer` (K added to L), and `released` (K of L moved into the hot
+  layer) when the heat lifts T_avg to T_ch. A sensor-bound event records `removed` and `mixed` (K) for a cap step,
+  and `from_below` (K taken from L) for the lower bound and the raise.
+- Manual changes (settled 2026-12-10, group 2 review): the `set_tank_state` action states the whole tank, so it sets
+  L to 0, like a charge. The "Hot water ran out" press and its undo shift T_avg by their drop and keep L, so the
+  outputs still reach 0 after an accepted press and undo returns only the drop.
 - `scripts/backtest.py` reports per closure the heat outside runs (K) and the cap steps of its interval (count, K
   removed, K mixed), and a list of quiet windows (start, hours, estimate, hours since heat outside a run, or none).
 
@@ -138,6 +142,13 @@ After groups 2 and 3, the closures after HTR are expected to move towards 0, and
 18 % of the counted HTR energy did not reach the tank. The December mean error is expected to fall and October's not
 to rise by more than 0.1 K. October has no HTR, so only the band and the split act there. A result outside these is
 a user decision before the group is committed.
+
+Note from the group 2 review (2026-12-10): the "given" column carries a bias of about +4 K that has nothing to do with
+HTR. In October, without heat outside runs, 22 of 23 given errors are positive, with a mean signed error of +4.06 K,
+and the December closures without HTR are at +4.55 and +7.24 K. Moving the closures after HTR from negative to near
+that bias raises the December given mean, so task 3.6 also judges them against the signed errors of the closures
+without HTR and in the fitted column. The user chose on 2026-12-10 to judge the overshoot of group 2 (+1.7 to +4.0 K
+given) on the combined table of group 3.
 
 ## Risks / Trade-offs
 
@@ -161,7 +172,8 @@ a user decision before the group is committed.
 2. Verify with the diagnostics right after the restart, then over the next HTR night and the closures of the
    following days (group 5).
 3. Rollback: deploy the 0.2.0 release and restart. 0.2.0 ignores the new state field, and L's energy stays in T_avg,
-   which is what 0.2.0 does anyway.
+   which is what 0.2.0 does anyway. One small gap: heat outside a run no longer enters the uncredited heat, so until
+   the next charge 0.2.0 may count up to L twice when the sensor reads above T_ch.
 
 ## Open Questions
 

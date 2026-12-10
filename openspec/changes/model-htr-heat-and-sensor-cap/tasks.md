@@ -48,30 +48,30 @@ Applies to every group:
 
 ## 2. Heat below the hot layer
 
-- [ ] 2.1 Add L to the model state in `model.py`: `T_hot = T_avg - L`, the cold fraction and every output from
+- [x] 2.1 Add L to the model state in `model.py`: `T_hot = T_avg - L`, the cold fraction and every output from
   T_hot, the bounds `0 <= L <= T_avg - T_cold` and L = 0 when T_avg reaches T_ch, and the store key
   `heat_below_hot_layer` (default 0). The caps act on T_hot and still lower T_avg by their whole step (group 3 splits
   them). Verify: tests for the scenarios "Cold fraction", "Cold fraction with heat below the hot layer" and "Draw
   takes the heat below an empty hot layer", and a store round trip in both directions (a store without the key loads
   with L = 0; a store with it loads in the 0.2.0 `from_dict`, which ignores unknown keys).
-- [ ] 2.2 Send heat outside a run to L as well as T_avg, and take it out of the uncredited heat. The heat event
+- [x] 2.2 Send heat outside a run to L as well as T_avg, and take it out of the uncredited heat. The heat event
   records `below_hot_layer`. Verify: tests for the scenarios "Heat of cooling with the DHW demand off", "Heat
   recovery while the heat pump heats the house", "Heat outside a run reaches the charged temperature", "Counter lag
   after a run" and "Option off", also with a power sensor instead of a counter.
-- [ ] 2.3 Clear L at a charge, and cool it by `k * L * dt` in the loss step. Verify: tests for the scenarios "Run
+- [x] 2.3 Clear L at a charge, and cool it by `k * L * dt` in the loss step. Verify: tests for the scenarios "Run
   ends below the setpoint", "Charged temperature unavailable" and "Loss of the heat below the hot layer".
-- [ ] 2.4 Let the lower bound and the raise rule take a rise of T_hot from L first, recorded as `from_below` in the
+- [x] 2.4 Let the lower bound and the raise rule take a rise of T_hot from L first, recorded as `from_below` in the
   sensor-bound event. Verify: tests for the scenarios "Model drew too much", "Sensor confirms heat below the hot layer
   as hot water", "Unmetered heat" and "Sensor sees heat outside a run".
-- [ ] 2.5 Add the attribute `heat_below_hot_layer` (kWh, 2 decimals) to "Tank average temperature", and L to the
+- [x] 2.5 Add the attribute `heat_below_hot_layer` (kWh, 2 decimals) to "Tank average temperature", and L to the
   diagnostics state. Verify: tests in `tests/test_entities.py` and `tests/test_diagnostics.py` for 3 K on a 285 L
   tank giving 0.99 kWh.
-- [ ] 2.6 Update the docs: in `docs/model.md` "Two layers", "Heat input", "Charging at the end of a run", "Standing
+- [x] 2.6 Update the docs: in `docs/model.md` "Two layers", "Heat input", "Charging at the end of a run", "Standing
   loss" and "The tank sensor as a measurement" (lower bound and raise); in `README.md` the attribute in the entity
   table and the option text of "Count heat outside heating runs" (heat recovery while the heat pump heats the house,
   besides the heat of cooling; the heat counts as energy, not as hot water, until the sensor or a charge shows it).
   Verify: `python scripts/lint.py` passes, `tests/test_readme.py` included.
-- [ ] 2.7 Backtest both exports at this group's code and record in `private/installation.md` (dated) the errors
+- [x] 2.7 Backtest both exports at this group's code and record in `private/installation.md` (dated) the errors
   against the group 1 baseline. Verify: the outputs exist, and the summary names each closure after heat outside runs.
 
 ## 3. Cap steps: split and band

@@ -206,3 +206,22 @@ from it, at least 0. The sensor-bound event SHALL record both parts.
 #### Scenario: Capacity used by an earlier step
 - **WHEN** after that step the sensor falls further and the cap lowers T_hot by another 1 K with no new water drawn
 - **THEN** T_avg stays 39.6 C and L becomes 1.5 K, because the 12 L were fully used
+
+### Requirement: A manual tank state clears the heat below the hot layer, a press keeps it
+The action `set_tank_state` SHALL set L to 0, because it states the tank by hand, as a charge does. The "Hot water
+ran out" press and its undo SHALL change T_avg by their drop and keep L, within its bounds, so the cold fraction after
+an accepted press is the one the press aimed at and the tank water litres are 0, and undo returns only the drop.
+
+#### Scenario: Set the average with heat below the hot layer
+- **WHEN** L is 3 K, T_ch 55 C, and the action runs with a tank average of 30 C
+- **THEN** T_avg becomes 30 C, T_ch stays 55 C and L becomes 0 K
+
+#### Scenario: Press with heat below the hot layer
+- **WHEN** T_ch is 55 C, T_cold 14 C, T_avg 50 C and L 3 K, so T_hot is 47 C and the cold fraction 8 / 41 = 0.195,
+  and an accepted press lowers the usable fraction from 0.85 to its lower bound 0.50
+- **THEN** T_avg drops by (0.50 - 0.195) * 41 = 12.5 K to 37.5 C, L stays 3 K, the cold fraction is 0.50 and the
+  tank water litres are 0
+
+#### Scenario: Undo with heat below the hot layer
+- **WHEN** after that press, undo runs before the next charge with no draw or heat since
+- **THEN** T_avg rises by 12.5 K to 50.0 C and L stays 3 K

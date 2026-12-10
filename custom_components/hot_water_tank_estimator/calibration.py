@@ -1114,7 +1114,7 @@ class Calibrator:
             drop = max(0.0, usable - record.cold_fraction) * (
                 record.t_ch - record.t_cold
             )
-        events = model.set_state(now, t_avg=model.t_avg - drop)
+        events = model.set_state(now, t_avg=model.t_avg - drop, keep_heat_below=True)
         self.observe(model, events, now)
         # The press's own reset counts as the press: timed by the model's reset, so a model
         # clock ahead of `now` cannot make that reset look like one after the press.
@@ -1212,7 +1212,9 @@ class Calibrator:
         if reset is None:
             before = model.t_avg
             if record.drop > 0:
-                events = model.set_state(now, t_avg=before + record.drop)
+                events = model.set_state(
+                    now, t_avg=before + record.drop, keep_heat_below=True
+                )
                 self.observe(model, events, now)
                 rise = model.t_avg - before
             model.restore_last_reset(record.last_reset)

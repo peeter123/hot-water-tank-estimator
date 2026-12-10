@@ -22,6 +22,7 @@ async def async_get_config_entry_diagnostics(
         "state": {
             "t_avg": model.t_avg,
             "t_ch": model.t_ch,
+            "heat_below_hot_layer": model.heat_below,
             "t_cold": model.t_cold,
             "t_ambient": model.ambient_temperature(now),
             "cold_fraction": model.cold_fraction,

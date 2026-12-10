@@ -10,6 +10,8 @@ shower water). Both are pure Python and use the symbols below. The defaults are 
 |---|---|---|
 | `t_avg` | Tank average temperature | C |
 | `t_ch` | Charged temperature: the temperature of the hot layer | C |
+| `L` | Heat below the hot layer: the part of `t_avg` that is heat in the tank but not hot water at `t_ch` (`heat_below` in code) | K of the whole tank |
+| `t_hot` | Average of the hot layer, `t_avg - L` | C |
 | `t_cold` | Cold water temperature | C |
 | `t_mix` | Mix temperature of the shower | C |
 | `t_max` | Maximum tank temperature | C |
@@ -41,7 +43,8 @@ A charged tank is all at `t_ch`. Every draw replaces tank water with cold water 
 keeps the two apart, so the tank is a hot layer at `t_ch` above a cold layer at `t_cold`. The cold fraction is
 
 ```text
-f = (t_ch - t_avg) / (t_ch - t_cold)      limited to 0-1, and 0 if t_ch <= t_cold
+t_hot = t_avg - L
+f     = (t_ch - t_hot) / (t_ch - t_cold)      limited to 0-1, and 0 if t_ch <= t_cold
 ```
 
 Keeping `t_avg` (its energy is `V * 1.163 * t_avg` Wh above 0 C) and `t_ch` gives three things: the energy balance
@@ -49,9 +52,20 @@ works on `t_avg` alone, the height of the tank sensor can be compared with `f`, 
 water is still hot instead of how much energy is left. A sharply stratified tank is what a single sensor sees: it
 reacts only once the cold layer reaches it.
 
+`L` is the energy that is in the tank but is not hot water at `t_ch`: heat that came in low in the tank, below the
+hot layer, and warmed the cold water there a little. It counts in `t_avg`, so the energy balance and the charge
+closure see it, but not in `t_hot`, so the outputs do not show it as hot water. It is 0 after a charge, and heat
+outside a run fills it (see "Heat input"). A draw leaves `L` alone, because water leaves from the top, but it can
+never exceed what the tank holds above the cold water. The sensor rules move `L` into the hot layer when the sensor
+shows that the heat is hot water (see "The tank sensor as a measurement"). `L` is in K of the whole tank in the
+diagnostics state (`heat_below_hot_layer`) and in kWh as the attribute of the tank average sensor (`L * 1.163 * V /
+1000`). `L` has no temperature of its own: no sensor measures the water below the hot layer, so a second zone could not
+be checked.
+
 Both temperatures cool with standing loss. `t_ch` changes only through loss, charging, heating (where
 `t_ch >= t_avg`) and a sensor reading above it. After every update the model keeps
-`t_cold <= t_avg <= t_ch <= t_max`.
+`t_cold <= t_avg <= t_ch <= t_max` and `0 <= L <= t_avg - t_cold`, and `L` is 0 when `t_avg` reaches `t_ch`, because
+a tank whose average is at the charged temperature holds no water below it.
 
 ## Draws are energy
 
@@ -102,32 +116,36 @@ The first configured source decides. Sources go unavailable for seconds around r
 source holds the heating state instead of handing over at once, which would end or start a run and charge the tank to
 a wrong temperature. After 15 minutes unavailable, the next configured source decides until it returns.
 
-**Heat outside a run.** The option "Count heat outside heating runs" (`outside_heat`, default off) turns this on.
-Off, heat outside a run is dropped (power in the 10 minutes after a run end is the run's tail and counts whatever the
-option), because a total counter or power sensor that also measures space heating would
-push the estimate up; so with the option on, the counter and the power must measure only the heat for heating the
-tank, and a counter that also counts other heat (a heat pump's total counter) needs it off. With the option on and an
-energy counter, an increase of `dE` kWh while no run is active, and more than 10
-minutes after the last run ended, raises `t_avg` by the same `dE * 1000 / (1.163 * V)` K, and `t_ch` becomes at least
-`t_avg`. There is no start-up energy, because nothing warms up: the circuit already runs, for example when a heat
-pump dumps the heat of cooling into the tank while the demand for hot water is off. There is no charge and no reset,
-so the interval goes on, and the rise is added to the interval's `heat` sum (K). The event is a `heat` event marked
-`outside_run`. Without an energy counter, heat power above the power threshold counts the same way, integrated as
-above and only over the intervals whose reading is above the threshold, because standby readings would add up over a
-day (10 W for 20 hours is 0.2 kWh, 0.6 K on 285 L). The power since its last reading is counted before any other
-input changes the model (a sensor reading, a run start), so a power reading that comes late does not leave heat out
-of the credit below. Power above the threshold in the 10 minutes after a run end follows the counter lag, whether or
-not the option is on: after a charged run it counts towards that run's `E_run` for the closure only, after a short run
-it raises `t_avg` as run heat, because a power sensor reports the end of a run late, as a counter does. Only the power
-beyond that lag is heat outside a run, and counts only with the option on. A heat event outside a run clears the
-calibrator's first-drop state, as any run does, because the heat changes the layers the width estimate assumes, and it
-sets the quiet-window settle time like a run end does. Only a heating-active binary sensor makes this reachable: with
-counter-only detection any increase starts a run, and with power-only detection power above the threshold is a run.
-Then the heat of cooling is a run, and a run of 15 minutes or more charges the tank. The evidence is from June, on the
-development installation: the counter rose 2.57 kWh in three hours on one day and 8.10 kWh between 06:00 and 13:00
-on the next, hourly means of 1.2-1.7 kW, about 24 K on 285 L. Left out, the model would not know that heat. The
-exports from 2026-10-01 to 2026-11-05 hold no counter increase outside a run beyond the counter lag, so the backtests
-do not change.
+**Heat outside a run.** The option "Count heat outside heating runs" (`outside_heat`, default off) turns this on. Off,
+heat outside a run is dropped (power in the 10 minutes after a run end is the run's tail and counts whatever the
+option), because a total counter or power sensor that also measures space heating would push the estimate up; so with
+the option on, the counter and the power must measure only the heat for heating the tank, and a counter that also counts
+other heat (a heat pump's total counter) needs it off. With the option on and an energy counter, an increase of `dE` kWh
+while no run is active, and more than 10 minutes after the last run ended, raises `t_avg` and `L` by the same `dE * 1000
+/ (1.163 * V)` K, so the heat counts as energy and not as hot water, and `t_ch` becomes at least `t_avg` (when `t_avg`
+then exceeds `t_ch`, `L` is 0). The heat enters low in the tank: the heat of cooling is dumped at the coil, and heat
+recovery while the heat pump heats the house warms the water around the coil. The litres rise only when the sensor or a
+charge shows the heat as hot water, or when the heat itself lifts `t_avg` to `t_ch` (the heat event then records
+`below_hot_layer`, the K added to `L`, and `released`, the K of `L` that became hot water, which includes the heat of
+that same step, so `L_after = L_before + below_hot_layer - released`). There is no start-up energy, because nothing
+warms up: the circuit already runs, for example when a heat pump dumps the heat of cooling into the tank while the
+demand for hot water is off. There is no charge and no reset, so the interval goes on, and the rise is added to the
+interval's `heat` sum (K). The event is a `heat` event marked `outside_run`, with `below_hot_layer`: the K added to `L`.
+Without an energy counter, heat power above the power threshold counts the same way, integrated as above and only over
+the intervals whose reading is above the threshold, because standby readings would add up over a day (10 W for 20 hours
+is 0.2 kWh, 0.6 K on 285 L). The power since its last reading is counted before any other input changes the model (a
+sensor reading, a run start), so a power reading that comes late does not leave heat out of `L`. Power above the
+threshold in the 10 minutes after a run end follows the counter lag, whether or not the option is on: after a charged
+run it counts towards that run's `E_run` for the closure only, after a short run it raises `t_avg` as run heat, because
+a power sensor reports the end of a run late, as a counter does. Only the power beyond that lag is heat outside a run,
+and counts only with the option on. A heat event outside a run clears the calibrator's first-drop state, as any run
+does, because the heat changes the layers the width estimate assumes, and it sets the quiet-window settle time like a
+run end does. Only a heating-active binary sensor makes this reachable: with counter-only detection any increase starts
+a run, and with power-only detection power above the threshold is a run. Then the heat of cooling is a run, and a run of
+15 minutes or more charges the tank. The evidence is from June, on the development installation: the counter rose 2.57
+kWh in three hours on one day and 8.10 kWh between 06:00 and 13:00 on the next, hourly means of 1.2-1.7 kW, about 24 K
+on 285 L. Left out, the model would not know that heat. The exports from 2026-10-01 to 2026-11-05 hold no counter
+increase outside a run beyond the counter lag, so the backtests do not change.
 
 **Binary sensor only.** Without an energy counter or power sensor, `t_avg` and `t_ch` rise to the tank sensor whenever
 heating is active and the sensor is higher, because a heating tank's sensor eventually rises.
@@ -151,7 +169,9 @@ t_avg = t_ch = t_charge
 - Without flow and return sensors, or when their readings are unavailable, `t_charge` is the tank sensor reading. It
   agreed with the flow and return mean within 1.3 K on the development installation, but the heater's own
   temperatures do not depend on where the sensor sits.
-- When neither is available, the modelled values stay.
+- When neither is available, the modelled values stay, `L` included.
+- `L` is 0 after a charge, because the run has mixed the tank above the heat source, and the colder water below a low
+  coil is carried by the start-up energy and the usable fraction. A short run does not charge, so `L` stays.
 - **Short runs.** A run shorter than 15 minutes (`t_end - run_start`, with `t_end` the run end used for the charge, so
   the last counter increase for a counter timeout) does not mix the tank, so there is no layer at a known temperature
   to set. It adds its heat as any run does, after the start-up energy, and counter increases in the 10 minutes after
@@ -177,9 +197,10 @@ At least every 5 minutes, and before every input is applied:
 t -= k * (t - t_ambient) * dt          for t_avg and t_ch, dt in hours
 ```
 
-There is no loss below `t_ambient`. The default `k = 0.004` per hour is the median of quiet windows (5-10 hours with
-no draw and no heating, where the tank sensor fell 0.08-0.24 K/h). Higher values follow evenings with draws, when the
-cold layer was already near the sensor.
+There is no loss below `t_ambient`. `L` loses its share, `L -= k * L * dt`, so `t_hot` carries only its own loss
+and `L` does not outlive the energy it stands for (0.02 K per hour at `L = 5` K). The default `k = 0.004` per hour is
+the median of quiet windows (5-10 hours with no draw and no heating, where the tank sensor fell 0.08-0.24 K/h). Higher
+values follow evenings with draws, when the cold layer was already near the sensor.
 
 ### Ambient temperature in use
 
@@ -234,14 +255,15 @@ thermocline is `w` wide (default 0.35). While heating is not active, with
 
 | Sensor reading `t_s` | Meaning | Rule |
 |---|---|---|
-| `t_s >= t_ch - delta` | The cold layer is still below the sensor: `f <= h - w / 2` | Lower bound: `t_avg >= t_ch - (h - w / 2) * (t_ch - t_cold)` |
-| in between | The thermocline is at the sensor | Cap: `t_avg <= t_s_avg + m`, below |
-| `t_s <= t_cold + delta` | The cold layer has passed the sensor: `f >= h + w / 2` | Cap: `t_avg <= t_ch - (h + w / 2) * (t_ch - t_cold)` |
-| `t_s > t_ch + delta` | Heat the model did not see | `t_ch = t_s`, and `t_avg` rises by the same step, less the credit below |
+| `t_s >= t_ch - delta` | The cold layer is still below the sensor: `f <= h - w / 2` | Lower bound: `t_hot >= t_ch - (h - w / 2) * (t_ch - t_cold)` |
+| in between | The thermocline is at the sensor | Cap: `t_hot <= t_s_avg + m`, below |
+| `t_s <= t_cold + delta` | The cold layer has passed the sensor: `f >= h + w / 2` | Cap: `t_hot <= t_ch - (h + w / 2) * (t_ch - t_cold)` |
+| `t_s > t_ch + delta` | Heat the model did not see | `t_ch = t_s`, and `t_hot` rises by the same step, from `L` first, then the credit below |
 
-Raising `t_avg` with `t_ch` keeps `t_ch - t_avg`, so the outputs do not fall when heat arrives. The rules after it
+Raising `t_hot` with `t_ch` keeps `t_ch - t_hot`, so the outputs do not fall when heat arrives. The rules after it
 use the new `t_ch`. With `f_lo = h - w / 2` and `f_hi = h + w / 2`, the lower bound is
-`t_avg >= t_ch - f_lo * (t_ch - t_cold)` and the cold cap is `t_avg <= t_ch - f_hi * (t_ch - t_cold)`. For the reading
+`t_hot >= t_ch - f_lo * (t_ch - t_cold)` and the cold cap is `t_hot <= t_ch - f_hi * (t_ch - t_cold)`. A cap lowers
+`t_avg` by the whole step and leaves `L`. For the reading
 in between, the linear model of the thermocline gives
 
 ```text
@@ -253,20 +275,30 @@ t_s_avg = t_ch - f_s * (t_ch - t_cold)
 `f_lo` and `f_hi` are limited to 0-1 before use, so the in-between reading spans the limited range and meets the two
 other rules at its ends. When neither is limited, `f_s = h + w / 2 - s * w`.
 
-- **The credit.** Heat outside a run warms the top of a partly drawn tank, so the sensor can rise above
-  `t_ch + delta` for heat the counter has added to `t_avg` already. The same holds for the heat of a short run. The
-  model keeps `heat_uncredited` (K): the `t_avg` rise of heat outside runs, of short runs and of runs that ended
+- **The heat below the hot layer.** Heat outside a run can warm the water above the coil to `t_ch` over hours, so the
+  sensor then reads at `t_ch` (lower bound) or above `t_ch + delta` (raise). That shows that the heat in `L` is hot
+  water, and the rise of `t_hot` comes first from `L`: `L` falls by the part taken and `t_avg` stays for that part, so
+  the heat is not counted twice. Only the rest raises `t_avg`. The sensor-bound event records the K taken from `L` as
+  `from_below`. Example: `t_ch` 57 C, `t_avg` 42 C, `L` 4 K and the sensor at 57 C: the floor of `t_hot` is 43.0 C, so
+  `t_hot` rises 5.0 K from 38 C, 4 K from `L` and 1.0 K new heat: `L` 0 K and `t_avg` 43.0 C.
+- **The credit.** The heat of a short run warms the top of a partly drawn tank, so the sensor can rise above
+  `t_ch + delta` for heat the counter has added to `t_avg` already. The same holds for runs that ended without a
+  charged temperature. The model keeps `heat_uncredited` (K): the `t_avg` rise of short runs and of runs that ended
   without a charged temperature (after their start-up energy) since the last charge or manual reset that a raise has
-  not used yet. The raise rule does not apply during a run, so adding the heat of every run and clearing it at a
-  charge is the same as crediting only these. A raise by `step = t_s - t_ch` then
-  raises `t_avg` by `step - c`, with `c = min(step, heat_uncredited)`, and `heat_uncredited` falls by `c`. Example:
-  `t_ch` 50 C, `t_avg` 45 C, heat outside a run adds 3 K (`t_avg` 48 C), the sensor reads 55 C: `t_ch` 55 C and
-  `t_avg` 50 C. Unmetered heat with nothing uncredited raises `t_avg` by the whole step. A charge, the set_tank_state
+  not used yet. Heat outside a run is not in it, because it is in `L`. The raise rule does not apply during a run, so
+  adding the heat of every run and clearing it at a
+  charge is the same as crediting only these. A raise by `step = t_s - t_ch` then takes `x = min(step, L)` from `L`,
+  then raises `t_avg` by `step - x - c`, with `c = min(step - x, heat_uncredited)`, and `heat_uncredited` falls by
+  `c`. Example: `t_ch` 50 C, `t_avg` 45 C, heat outside a run adds 3 K (`t_avg` 48 C, `L` 3 K), the sensor reads
+  55 C: `t_ch` 55 C, `L` 0 K and `t_avg` 50 C. Unmetered heat with nothing in `L` or uncredited raises `t_avg` by the
+  whole step. A charge, the set_tank_state
   action and the "Hot water ran out" press set the credit to 0, and so does the undo of the press, but only when it
-  raises `t_avg` (when the press lowered it). Rejected: no raise while heat outside a
-  run came in recently, which needs an arbitrary window and hides unmetered heat that comes at the same time. When
-  metered and unmetered heat come at once, the raise adds less than the unmetered heat; the sensor bounds correct it
-  at the next draw.
+  raises `t_avg` (when the press lowered it). The set_tank_state action also sets `L` to 0, because it states the whole
+  tank by hand, as a charge does. The press and its undo shift `t_avg` by their drop and keep `L` (within its bounds),
+  so the litres reach 0 after an accepted press and the undo returns only the drop. Rejected: no raise while heat
+  outside a run came in recently, which needs an arbitrary window and hides unmetered heat that comes at the same time.
+  When metered and unmetered heat come at once, the raise adds less than the unmetered heat; the sensor bounds correct
+  it at the next draw.
 - **The tolerance is critical.** A reading just below `t_ch - delta` caps `t_avg` near the top of the thermocline
   (about 12.5 K below `t_ch` with the defaults), while one just above it only sets the lower bound. A tank sensor that
   reads more than `delta` below the flow and return charge right after a run, or that cools faster than the tank,

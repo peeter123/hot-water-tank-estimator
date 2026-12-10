@@ -1507,14 +1507,14 @@ def test_a_state_saved_now_loads_in_the_previous_release(
     model.on_tank_sensor(T0, 50.0)
     model.on_energy(T0, 100.0)
     model.on_heating(T0, True)
-    model.on_energy(T0 + 2 * MINUTE, 100.4)
+    model.on_energy(T0 + 2 * MINUTE, 100.9)
     model.on_water_meter(T0 + 3 * MINUTE, 1000.0, "L")
     model.on_water_meter(T0 + 4 * MINUTE, 1020.0, "L")
-    model.on_heating(T0 + 5 * MINUTE, False)  # a short run: the new keys are set
+    model.on_heating(T0 + 5 * MINUTE, False)  # a short run: the new keys and the credit
     model.on_heating(T0 + 20 * MINUTE, False)
     model.on_energy(
-        T0 + 25 * MINUTE, 101.0
-    )  # heat outside a run: `heat` and the credit
+        T0 + 25 * MINUTE, 102.0
+    )  # heat outside a run: `heat` and the heat below the hot layer
     model.on_heating(T0 + 30 * MINUTE, True)
     model.on_water_meter(
         T0 + 31 * MINUTE, 1030.0, "L"
@@ -1523,6 +1523,7 @@ def test_a_state_saved_now_loads_in_the_previous_release(
     assert state["short_runs"] == 1
     assert state["sums"]["heat"] > 0
     assert state["heat_uncredited"] > 0
+    assert state["heat_below_hot_layer"] > 0
     old = previous.from_dict(model.options, model.sources, state)
     assert old.t_avg == pytest.approx(model.t_avg)
     assert old.t_ch == pytest.approx(model.t_ch)
@@ -1556,6 +1557,7 @@ def _outside_model(
 def test_heat_of_cooling_with_the_dhw_demand_off() -> None:
     """1.3 kWh with the binary sensor off: T_avg 45.0 + 1300 / (1.163 * 285) = 48.9 C, T_ch 55.0 C."""
     model = _outside_model()
+    litres = model.outputs.tank_litres
     (event,) = model.on_energy(T0 + 5 * MINUTE, 101.3)
     assert model.t_avg == pytest.approx(45.0 + 1300 / (1.163 * 285))
     assert model.t_avg == pytest.approx(48.9, abs=0.05)
@@ -1567,6 +1569,14 @@ def test_heat_of_cooling_with_the_dhw_demand_off() -> None:
     assert event.change["t_avg_rise"] == pytest.approx(1300 / (1.163 * 285))
     # No charge, no start-up energy, and the interval goes on with the heat in its sums.
     assert model.interval_sums.heat == pytest.approx(1300 / (1.163 * 285))
+    # The heat enters below the hot layer: L takes it, the litres do not change, no credit.
+    assert model.heat_below == pytest.approx(1300 / (1.163 * 285))
+    assert model.heat_below == pytest.approx(3.9, abs=0.05)
+    assert model.t_hot == pytest.approx(45.0)
+    assert model.outputs.tank_litres == litres
+    assert event.change["below_hot_layer"] == pytest.approx(1300 / (1.163 * 285))
+    assert event.change["released"] == 0.0
+    assert model.to_dict()["heat_uncredited"] == 0.0
 
 
 def test_start_up_energy_is_not_used_outside_a_run() -> None:
@@ -1693,9 +1703,13 @@ def test_sensor_sees_heat_outside_a_run() -> None:
     model = _outside_model(t_avg=45.0, t_ch=50.0)
     model.on_energy(T0 + 5 * MINUTE, 100.0 + 3.0 * KWH_PER_K)
     assert model.t_avg == pytest.approx(48.0)
-    model.on_tank_sensor(T0 + 6 * MINUTE, 55.0)
+    assert model.heat_below == pytest.approx(3.0)
+    events = model.on_tank_sensor(T0 + 6 * MINUTE, 55.0)
     assert model.t_ch == 55.0
     assert model.t_avg == pytest.approx(50.0)
+    # 3 K of the 5 K step were in the tank already, below the hot layer.
+    assert model.heat_below == 0.0
+    assert events[-1].change["from_below"] == pytest.approx(3.0)
 
 
 def test_the_credit_is_used_once() -> None:
@@ -1749,21 +1763,30 @@ def test_a_charge_clears_the_credit() -> None:
 
 
 def test_set_state_clears_the_credit() -> None:
-    """The set_tank_state action starts again: no credit is left."""
-    model = _outside_model(t_avg=45.0, t_ch=50.0)
-    model.on_energy(T0 + 5 * MINUTE, 100.0 + 3.0 * KWH_PER_K)
+    """The set_tank_state action starts again: no credit and no heat below the hot layer is left."""
+    model = _short_run_model()
+    model.on_energy(T0, 100.0)
+    model.on_heating(T0, True)
+    model.on_energy(T0 + 3 * MINUTE, 100.5 + 3.0 * KWH_PER_K)
+    model.on_heating(T0 + 6 * MINUTE, False)
     assert model.to_dict()["heat_uncredited"] == pytest.approx(3.0)
-    model.set_state(T0 + 6 * MINUTE, t_avg=45.0, t_ch=50.0)
+    model.set_state(T0 + 7 * MINUTE, t_avg=43.0, t_ch=50.0)
     assert model.to_dict()["heat_uncredited"] == 0.0
-    model.on_tank_sensor(T0 + 7 * MINUTE, 55.0)
-    assert model.t_avg == pytest.approx(50.0)
+    model.on_tank_sensor(T0 + 8 * MINUTE, 55.0)
+    assert model.t_avg == pytest.approx(48.0)
+    outside = _outside_model(t_avg=45.0, t_ch=50.0)
+    outside.on_energy(T0 + 5 * MINUTE, 100.0 + 3.0 * KWH_PER_K)
+    assert outside.heat_below == pytest.approx(3.0)
+    outside.set_state(T0 + 6 * MINUTE, t_avg=48.0, t_ch=50.0)
+    assert outside.heat_below == 0.0
 
 
 def test_option_off() -> None:
     """With the option off, 1.3 kWh with the binary sensor off changes nothing."""
     model = _outside_model(outside_heat=False)
+    model.heat_below = 2.0
     assert model.on_energy(T0 + 5 * MINUTE, 101.3) == []
-    assert (model.t_avg, model.t_ch) == (45.0, 55.0)
+    assert (model.t_avg, model.t_ch, model.heat_below) == (45.0, 55.0, 2.0)
     assert model.interval_sums.heat == 0.0
     assert model.to_dict()["heat_uncredited"] == 0.0
     # Power outside a run is dropped the same way.
@@ -1984,3 +2007,284 @@ def test_a_state_with_humidity_reports_loads_in_the_previous_release(
     assert old.t_avg == pytest.approx(model.t_avg)
     assert old.t_ch == pytest.approx(model.t_ch)
     assert old.to_dict()["humidity_reports"] == state["humidity_reports"]
+
+
+# ----- heat below the hot layer ---------------------------------------------------------------
+
+
+def _sensor_bound(events: list) -> dict:
+    """Return the change of the one sensor-bound event in `events`."""
+    (event,) = [e for e in events if e.kind == EventKind.SENSOR_BOUND]
+    return event.change
+
+
+def test_cold_fraction_with_heat_below_the_hot_layer() -> None:
+    """T_ch 57 C, T_avg 50 C, L 3 K, T_cold 14 C: T_hot 47 C and the cold fraction 10 / 43 = 0.233."""
+    model = make_model(t_avg=50.0, t_ch=57.0, volume=285.0)
+    model.heat_below = 3.0
+    assert model.t_hot == pytest.approx(47.0)
+    assert model.cold_fraction == pytest.approx(10 / 43)
+    assert model.cold_fraction == pytest.approx(0.233, abs=0.0005)
+    assert model.tank_litres_exact == pytest.approx(
+        285 * (model.options.usable_fraction - 10 / 43)
+    )
+
+
+def test_draw_takes_the_heat_below_an_empty_hot_layer() -> None:
+    """T_avg 20 C, L 5 K, T_ch 50 C: a draw of 2 K gives T_avg 18 C and L 4 K, as L <= T_avg - T_cold."""
+    model = make_model(t_avg=20.0, t_ch=50.0, volume=285.0)
+    model.heat_below = 5.0
+    start_shower(model, T0)
+    lift = model.options.mix_temperature - 14.0
+    model.on_water_meter(T0 + MINUTE, 1000.0 + 2.0 * 285 / lift, "L")
+    assert model.t_avg == pytest.approx(18.0)
+    assert model.heat_below == pytest.approx(4.0)
+
+
+def test_a_draw_leaves_the_heat_below_the_hot_layer_while_it_fits() -> None:
+    """Water leaves from the top: T_avg drops by the draw and L stays, while L fits under T_avg."""
+    model = make_model(t_avg=45.0, t_ch=55.0, volume=285.0)
+    model.heat_below = 3.0
+    start_shower(model, T0)
+    model.on_water_meter(T0 + MINUTE, 1010.0, "L")
+    lift = model.options.mix_temperature - 14.0
+    assert model.t_avg == pytest.approx(45.0 - 10 * lift / 285)
+    assert model.heat_below == 3.0
+
+
+def test_the_heat_below_the_hot_layer_is_bounded() -> None:
+    """L is at most T_avg - T_cold, and 0 once T_avg is at T_ch."""
+    model = make_model(t_avg=20.0, t_ch=50.0)
+    model.heat_below = 9.0
+    model.set_options(make_options())
+    assert model.heat_below == pytest.approx(6.0)
+    model.heat_below = -1.0
+    model.set_options(make_options())
+    assert model.heat_below == 0.0
+    full = make_model(t_avg=50.0, t_ch=50.0)
+    full.heat_below = 4.0
+    full.set_options(make_options())
+    assert full.heat_below == 0.0
+
+
+def test_the_heat_below_the_hot_layer_is_stored() -> None:
+    """L is saved as `heat_below_hot_layer`; a store without the key loads with L = 0."""
+    model = _outside_model()
+    model.on_energy(T0 + 5 * MINUTE, 101.0)
+    state = json.loads(json.dumps(model.to_dict()))
+    assert state["heat_below_hot_layer"] == pytest.approx(1000 / (1.163 * 285))
+    restored = TankModel.from_dict(model.options, model.sources, state)
+    assert restored.heat_below == pytest.approx(model.heat_below)
+    assert restored.to_dict() == model.to_dict()
+    del state["heat_below_hot_layer"]
+    older = TankModel.from_dict(model.options, model.sources, state)
+    assert older.heat_below == 0.0
+    assert older.t_avg == pytest.approx(model.t_avg)
+
+
+def test_a_state_with_heat_below_the_hot_layer_loads_in_the_previous_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rollback: v0.2.0 ignores the new key and keeps the energy in T_avg."""
+    previous = _previous_release_model(monkeypatch)
+    model = _outside_model()
+    model.on_energy(T0 + 5 * MINUTE, 101.0)
+    state = json.loads(json.dumps(model.to_dict()))
+    assert state["heat_below_hot_layer"] > 0
+    old = previous.from_dict(model.options, model.sources, state)
+    assert old.t_avg == pytest.approx(model.t_avg)
+    assert old.t_ch == pytest.approx(model.t_ch)
+    assert "heat_below_hot_layer" not in old.to_dict()
+
+
+def test_heat_recovery_while_the_heat_pump_heats_the_house() -> None:
+    """T_avg 40 C, L 2 K and 0.5 kWh over an hour: T_avg 41.5 C, L 3.5 K, T_hot stays 38 C."""
+    model = _outside_model(t_avg=40.0, t_ch=55.0)
+    model.heat_below = 2.0
+    model.on_energy(T0 + HOUR, 100.5)
+    assert model.t_avg == pytest.approx(40.0 + 500 / (1.163 * 285))
+    assert model.t_avg == pytest.approx(41.5, abs=0.01)
+    assert model.heat_below == pytest.approx(3.5, abs=0.01)
+    assert model.t_hot == pytest.approx(38.0)
+    assert model.t_ch == 55.0
+
+
+def test_heat_outside_a_run_that_reaches_the_charged_temperature_clears_l() -> None:
+    """T_avg 54.0 C, T_ch 55.0 C, L 0 K and 1.0 kWh: T_avg and T_ch 57.0 C and L 0 K."""
+    model = _outside_model(t_avg=54.0, t_ch=55.0)
+    (event,) = model.on_energy(T0 + 5 * MINUTE, 101.0)
+    assert model.t_avg == pytest.approx(57.0, abs=0.02)
+    assert model.t_ch == pytest.approx(model.t_avg)
+    assert model.heat_below == 0.0
+    assert event.change["below_hot_layer"] == pytest.approx(3.02, abs=0.01)
+    # The 3.02 K that entered below the hot layer are hot water now.
+    assert event.change["released"] == pytest.approx(3.02, abs=0.01)
+
+
+def test_heat_that_reaches_the_charged_temperature_clears_what_was_below() -> None:
+    """L of 2 K is hot water once T_avg reaches T_ch: L is 0 K after the heat."""
+    model = _outside_model(t_avg=50.0, t_ch=55.0)
+    model.heat_below = 2.0
+    (event,) = model.on_energy(T0 + 5 * MINUTE, 102.0)
+    assert model.t_ch == pytest.approx(model.t_avg)
+    assert model.heat_below == 0.0
+    assert event.change["released"] == pytest.approx(2.0 + 2000 / (1.163 * 285))
+
+
+def test_counter_lag_after_a_run_leaves_t_avg_and_l() -> None:
+    """The counter lag of a charged run changes neither T_avg nor L."""
+    model = _outside_model()
+    model.on_tank_sensor(T0, 55.0)
+    model.on_heating(T0 + MINUTE, True)
+    end = T0 + 31 * MINUTE
+    model.on_heating(end, False)
+    state = (model.t_avg, model.heat_below)
+    model.on_energy(end + 4 * MINUTE, 100.2)
+    assert (model.t_avg, model.heat_below) == state
+    assert model.heat_below == 0.0
+
+
+def test_power_outside_a_run_goes_below_the_hot_layer() -> None:
+    """1500 W for 40 minutes: 1000 Wh raise T_avg and L by 3.02 K, and the events merge their L."""
+    model = _power_model()
+    model.on_power(T0, 1500.0)
+    model.on_power(T0 + 20 * MINUTE, 1500.0)
+    model.on_power(T0 + 40 * MINUTE, 1500.0)
+    rise = 1000 / (1.163 * 285)
+    assert model.t_avg == pytest.approx(45.0 + rise)
+    assert model.heat_below == pytest.approx(rise)
+    assert model.to_dict()["heat_uncredited"] == 0.0
+    heat = [e for e in model.events if e.kind == EventKind.HEAT]
+    assert len(heat) == 1
+    assert heat[0].change["below_hot_layer"] == pytest.approx(rise)
+    assert heat[0].change["released"] == 0.0
+
+
+def test_power_that_reaches_the_charged_temperature_clears_l() -> None:
+    """1500 W for an hour on T_avg 54.0 C, T_ch 55.0 C: both 58.5 C and L 0 K."""
+    model = _power_model(t_avg=54.0, t_ch=55.0)
+    model.on_power(T0, 1500.0)
+    model.on_power(T0 + HOUR, 1500.0)
+    assert model.t_avg == pytest.approx(54.0 + 1500 / (1.163 * 285))
+    assert model.t_ch == pytest.approx(model.t_avg)
+    assert model.heat_below == 0.0
+    heat = [e for e in model.events if e.kind == EventKind.HEAT]
+    assert heat[-1].change["released"] == pytest.approx(1500 / (1.163 * 285))
+
+
+def test_power_with_the_option_off_keeps_l() -> None:
+    """Power outside a run is dropped with the option off, and L stays."""
+    model = _power_model(outside_heat=False)
+    model.heat_below = 2.0
+    model.on_power(T0, 1500.0)
+    model.on_power(T0 + HOUR, 1500.0)
+    assert (model.t_avg, model.heat_below) == (45.0, 2.0)
+
+
+def test_a_run_that_ends_below_the_setpoint_clears_l() -> None:
+    """Flow and return mean 50.3 C at the end: T_avg and T_ch 50.3 C, L 0 K and the cold fraction 0."""
+    model = make_model(
+        Sources(heating_binary=True, flow_return=True), t_avg=45.0, t_ch=55.0
+    )
+    model.heat_below = 4.0
+    model.on_heating(T0, True)
+    model.on_flow_return(T0 + 19 * MINUTE, 52.2, 48.4)
+    model.on_heating(T0 + 20 * MINUTE, False)
+    assert model.t_avg == pytest.approx(50.3)
+    assert model.t_ch == pytest.approx(50.3)
+    assert model.heat_below == 0.0
+    assert model.cold_fraction == 0.0
+
+
+def test_charged_temperature_unavailable_keeps_l() -> None:
+    """With no charged temperature, T_avg, T_ch and L keep their modelled values."""
+    model = make_model(
+        Sources(heating_binary=True, flow_return=True), t_avg=45.0, t_ch=50.0
+    )
+    model.heat_below = 2.0
+    model.on_heating(T0, True)
+    model.on_flow_return(T0 + MINUTE, None, None)
+    model.on_tank_sensor(T0 + MINUTE, None)
+    model.on_heating(T0 + 20 * MINUTE, False)
+    assert (model.t_avg, model.t_ch, model.heat_below) == (45.0, 50.0, 2.0)
+
+
+def test_loss_of_the_heat_below_the_hot_layer() -> None:
+    """L of 5 K at k 0.004 per hour drops by 0.004 * 5 = 0.02 K in one hour."""
+    model = make_model(t_avg=50.0, t_ch=57.0, loss_coefficient=0.004)
+    model.heat_below = 5.0
+    model.tick(T0 + HOUR)
+    assert model.heat_below == pytest.approx(5.0 - 0.02)
+
+
+def test_sensor_confirms_heat_below_the_hot_layer_as_hot_water() -> None:
+    """T_avg 42 C, L 4 K, sensor at T_ch: L 0 K and T_avg 43.0 C, 4 K of the 5.0 K rise from L."""
+    model = make_model(t_avg=42.0, t_ch=57.0, volume=285.0)
+    model.heat_below = 4.0
+    change = _sensor_bound(model.on_tank_sensor(T0, 57.0))
+    assert model.heat_below == 0.0
+    assert model.t_avg == pytest.approx(57 - 0.325 * 43)
+    assert model.t_avg == pytest.approx(43.0, abs=0.03)
+    assert change["from_below"] == pytest.approx(4.0)
+    assert "lower_bound" in change["rules"]
+
+
+def test_the_lower_bound_takes_only_what_it_needs_from_l() -> None:
+    """T_avg 44 C and L 2 K: T_hot 42 C rises 1.025 K to the floor from L, and T_avg stays."""
+    model = make_model(t_avg=44.0, t_ch=57.0)
+    model.heat_below = 2.0
+    change = _sensor_bound(model.on_tank_sensor(T0, 57.0))
+    assert model.t_avg == 44.0
+    assert model.heat_below == pytest.approx(2.0 - (57 - 0.325 * 43 - 42.0))
+    assert change["from_below"] == pytest.approx(57 - 0.325 * 43 - 42.0)
+
+
+def test_the_raise_rule_takes_from_l_then_from_the_credit_then_new_heat() -> None:
+    """Step 5 K with L 1 K and 2 K of credit from a short run: L 0 K, T_avg + 2 K."""
+    model = _short_run_model(sensor_height=0.9)
+    model.on_energy(T0, 100.0)
+    model.on_heating(T0, True)
+    model.on_energy(T0 + 3 * MINUTE, 100.5 + 2.0 * KWH_PER_K)
+    model.on_heating(T0 + 6 * MINUTE, False)
+    assert model.t_avg == pytest.approx(42.0)
+    model.heat_below = 1.0
+    change = _sensor_bound(model.on_tank_sensor(T0 + 10 * MINUTE, 60.0))
+    assert model.t_ch == 60.0
+    assert model.heat_below == 0.0
+    # 5 K step: 1 K from L, 2 K credited, 2 K new heat.
+    assert model.t_avg == pytest.approx(44.0)
+    assert change["from_below"] == pytest.approx(1.0)
+
+
+def test_the_caps_act_on_the_hot_layer() -> None:
+    """The thermocline cap 39.1 C binds T_hot, not T_avg: T_avg 44 C with L 2 K falls 2.9 K to 41.1 C."""
+    model = make_model(t_avg=44.0, t_ch=57.0)
+    model.heat_below = 2.0
+    model.on_tank_sensor(T0, 40.0)
+    cap = 57 - (0.675 - (40 - 14) / 43 * 0.35) * 43 + 2
+    assert model.t_hot == pytest.approx(cap)
+    assert model.t_avg == pytest.approx(cap + 2.0)
+    assert model.heat_below == pytest.approx(2.0)
+    # T_hot 39 C is under that cap already: nothing changes.
+    low = make_model(t_avg=41.0, t_ch=57.0)
+    low.heat_below = 2.0
+    low.on_tank_sensor(T0, 40.0)
+    assert low.t_avg == 41.0
+
+
+def test_loss_keeps_l_within_its_bounds() -> None:
+    """After the loss step itself, L is at most T_avg - T_cold."""
+    model = make_model(t_avg=15.0, t_ch=57.0, loss_coefficient=0.004)
+    model.heat_below = 1.0
+    model.t_avg = 14.5
+    # The loss step itself, not a tick: a tick clamps again in `_refresh_cold`.
+    model._step_loss(T0 + HOUR)  # noqa: SLF001
+    assert model.heat_below <= model.t_avg - model.t_cold
+
+
+def test_set_the_average_with_heat_below_the_hot_layer() -> None:
+    """L 3 K, T_ch 55 C and the action with a tank average of 30 C: T_avg 30 C, T_ch 55 C, L 0 K."""
+    model = make_model(t_avg=50.0, t_ch=55.0)
+    model.heat_below = 3.0
+    model.set_state(T0 + MINUTE, t_avg=30.0)
+    assert (model.t_avg, model.t_ch, model.heat_below) == (30.0, 55.0, 0.0)

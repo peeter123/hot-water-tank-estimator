@@ -69,6 +69,8 @@ async def test_download_diagnostics(hass: HomeAssistant, freezer) -> None:
     state = data["state"]
     assert state["t_avg"] == rig.entry.runtime_data.model.t_avg
     assert state["t_ch"] == rig.entry.runtime_data.model.t_ch
+    assert state["heat_below_hot_layer"] == 0.0
+    assert state["model"]["heat_below_hot_layer"] == 0.0
     assert {
         "t_cold",
         "t_ambient",
@@ -134,6 +136,18 @@ async def test_download_diagnostics(hass: HomeAssistant, freezer) -> None:
         "value": 0.2,
         "source": "option",
     }
+
+
+async def test_the_heat_below_the_hot_layer_is_in_the_state(
+    hass: HomeAssistant, freezer
+) -> None:
+    """A model holding 3 K below the hot layer shows 3.0 in the state and in the saved model."""
+    rig = await Rig.start(hass, freezer)
+    await part_drawn(hass, rig)
+    rig.entry.runtime_data.model.heat_below = 3.0
+    data = await async_get_config_entry_diagnostics(hass, rig.entry)
+    assert data["state"]["heat_below_hot_layer"] == 3.0
+    assert data["state"]["model"]["heat_below_hot_layer"] == 3.0
 
 
 async def test_only_the_last_100_events(hass: HomeAssistant, freezer) -> None:

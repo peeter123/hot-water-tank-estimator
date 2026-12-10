@@ -5,7 +5,9 @@ their symbols are those of `docs/model.md`:
 
 - `t_avg` is the tank average temperature in C, `t_ch` the charged temperature of the hot
   layer in C, `t_cold` the cold water temperature in C and `t_mix` the shower mix temperature.
-- `f = (t_ch - t_avg) / (t_ch - t_cold)` is the cold fraction (0-1).
+- `heat_below` is L, the part of `t_avg` in K that is heat in the tank but not hot water at
+  `t_ch`; `t_hot = t_avg - L` is the average of the hot layer.
+- `f = (t_ch - t_hot) / (t_ch - t_cold)` is the cold fraction (0-1).
 - `h` is the sensor height and `w` the thermocline width, both fractions of the tank.
 - `u` is the usable fraction of the tank.
 - `V` is the tank volume in litres. Energy is `V * 1.163 * t_avg` Wh above 0 C.
@@ -404,6 +406,8 @@ class TankModel:
         self.sources = sources
         self.t_avg = t_avg
         self.t_ch = t_avg if t_ch is None else t_ch
+        # L: the part of t_avg (K of the whole tank) below the hot layer, not hot water yet.
+        self.heat_below = 0.0
         # The same balance without sensor bounds, for the calibration sums.
         self._bal_avg = self.t_avg
         self._bal_ch = self.t_ch
@@ -464,8 +468,8 @@ class TankModel:
         self._short_runs = 0
         # Whether the run that just ended was short: its counter lag then raises T_avg.
         self._last_run_short = False
-        # K of T_avg rise from heat outside runs and short runs since the last charge or reset
-        # that a raise by the tank sensor has not credited yet.
+        # K of T_avg rise from short runs and runs without a charged temperature since the last
+        # charge or reset that a raise by the tank sensor has not credited yet.
         self._heat_uncredited = 0.0
         # Seconds each source was unavailable in this calibration interval, and since when the
         # sources that are unavailable now have been.
@@ -694,7 +698,12 @@ class TankModel:
         self._clamp()
 
     def set_state(
-        self, now: datetime, t_avg: float | None = None, t_ch: float | None = None
+        self,
+        now: datetime,
+        t_avg: float | None = None,
+        t_ch: float | None = None,
+        *,
+        keep_heat_below: bool = False,
     ) -> list[ModelEvent]:
         """Set the temperatures by hand (the `set_tank_state` action).
 
@@ -705,6 +714,8 @@ class TankModel:
             now: The time.
             t_avg: The new tank average in C, or None to keep it.
             t_ch: The new charged temperature in C, or None to keep it.
+            keep_heat_below: Keep L (within its bounds) instead of clearing it. The "Hot water
+                ran out" press and its undo shift T_avg by their drop and keep L.
 
         Returns:
             The events: any caused by catching up to `now`, then the charge event.
@@ -722,6 +733,8 @@ class TankModel:
             self.t_ch = t_ch
         if t_avg is not None:
             self.t_avg = t_avg
+        if not keep_heat_below:
+            self.heat_below = 0.0
         self._clamp()
         self._bal_avg, self._bal_ch = self.t_avg, self.t_ch
         self._reset_interval(now)
@@ -776,11 +789,16 @@ class TankModel:
 
     @property
     def cold_fraction(self) -> float:
-        """Return f = (t_ch - t_avg) / (t_ch - t_cold), limited to 0-1, 0 if t_ch <= t_cold."""
+        """Return f = (t_ch - t_hot) / (t_ch - t_cold), limited to 0-1, 0 if t_ch <= t_cold."""
         span = self.t_ch - self.t_cold
         if span <= 0:
             return 0.0
-        return _clamp01((self.t_ch - self.t_avg) / span)
+        return _clamp01((self.t_ch - self.t_hot) / span)
+
+    @property
+    def t_hot(self) -> float:
+        """Return the hot-layer average `t_avg - L` in C."""
+        return self.t_avg - self.heat_below
 
     @property
     def balance_cold_fraction(self) -> float:
@@ -1104,12 +1122,19 @@ class TankModel:
         return self.t_avg, self.t_ch
 
     def _clamp(self) -> None:
-        """Keep t_cold <= t_avg <= t_ch <= t_max, for the model and the plain balance."""
+        """Keep t_cold <= t_avg <= t_ch <= t_max and 0 <= L <= t_avg - t_cold.
+
+        L is 0 when t_avg reaches t_ch. The plain balance has no L.
+        """
         o = self.options
         self.t_ch = min(max(self.t_ch, self.t_cold), o.max_temperature)
         self.t_avg = min(max(self.t_avg, self.t_cold), self.t_ch)
         self._bal_ch = min(max(self._bal_ch, self.t_cold), o.max_temperature)
         self._bal_avg = min(max(self._bal_avg, self.t_cold), self._bal_ch)
+        if self.t_avg >= self.t_ch:
+            self.heat_below = 0.0
+        else:
+            self.heat_below = min(max(self.heat_below, 0.0), self.t_avg - self.t_cold)
 
     def _record(
         self,
@@ -1152,6 +1177,9 @@ class TankModel:
                 **change,
                 "energy_kwh": last.change["energy_kwh"] + change["energy_kwh"],
                 "t_avg_rise": last.change["t_avg_rise"] + change["t_avg_rise"],
+                "below_hot_layer": last.change.get("below_hot_layer", 0.0)
+                + change["below_hot_layer"],
+                "released": last.change.get("released", 0.0) + change["released"],
             }
             self._events[-1] = replace(
                 last,
@@ -1194,6 +1222,9 @@ class TankModel:
         self._sums.loss += max(0.0, self._bal_avg - amb) * hours
         self.t_avg -= factor * max(0.0, self.t_avg - amb)
         self.t_ch -= factor * max(0.0, self.t_ch - amb)
+        # The heat below the hot layer loses its share: k * L * dt.
+        self.heat_below -= factor * self.heat_below
+        self._clamp()
         self._bal_avg -= factor * max(0.0, self._bal_avg - amb)
         self._bal_ch -= factor * max(0.0, self._bal_ch - amb)
         if self._temps() == before:
@@ -1279,14 +1310,26 @@ class TankModel:
         """Raise t_avg by de * 1000 / (1.163 * V) K for heat while no run is active.
 
         No start-up energy, no charge and no reset: the circuit already runs, for cooling.
+        The same rise goes to L, and it is not an uncredited heat of the raise rule.
         """
         before = self._temps()
         de = max(0.0, de)
         rise = de * 1000 / (WATER_HEAT_CAPACITY_WH * self.options.volume)
+        # The heat enters below the hot layer: it counts as energy, not as hot water. When
+        # t_avg then reaches t_ch, the clamp clears L.
+        self.heat_below += rise
+        added = self.heat_below
         self._raise_average(rise)
+        # When t_avg reached t_ch the clamp cleared L: that heat is hot water now.
+        released = added - self.heat_below if self.heat_below == 0.0 else 0.0
         self._sums.heat += rise
-        self._heat_uncredited += rise
-        change = {"energy_kwh": de, "t_avg_rise": rise, "outside_run": True}
+        change = {
+            "energy_kwh": de,
+            "t_avg_rise": rise,
+            "below_hot_layer": rise,
+            "released": released,
+            "outside_run": True,
+        }
         return [self._record(now, EventKind.HEAT, change, before)]
 
     def _raise_average(self, rise: float) -> None:
@@ -1368,14 +1411,20 @@ class TankModel:
         delta = o.sensor_tolerance
         before = self._temps()
         rules: list[str] = []
+        from_below = 0.0
         if t_s > self.t_ch + delta:
-            # Heat the model did not see: t_ch to the sensor, t_avg by the same step.
-            # Heat already counted outside a run or in a short run is not added again.
+            # T_ch to the sensor, T_hot by the same step. The rise comes first from L (heat
+            # outside a run that proves to be hot water), then from the metered heat of short
+            # runs that raised T_avg already (the credit); only the rest raises T_avg.
             step = t_s - self.t_ch
-            credit = min(step, self._heat_uncredited)
+            taken = min(step, self.heat_below)
+            self.heat_below -= taken
+            from_below += taken
+            rest = step - taken
+            credit = min(rest, self._heat_uncredited)
             self._heat_uncredited -= credit
             self.t_ch = t_s
-            self.t_avg += step - credit
+            self.t_avg += rest - credit
             rules.append("raise_t_ch")
         self._clamp()
         span = self.t_ch - self.t_cold
@@ -1386,14 +1435,20 @@ class TankModel:
             if t_s >= self.t_ch - delta:
                 # The cold layer is below the sensor: f <= f_lo.
                 floor = self.t_ch - f_lo * span
-                if self.t_avg < floor:
-                    self.t_avg = floor
+                if self.t_hot < floor:
+                    # The rise of T_hot comes first from L, then from new heat.
+                    rise = floor - self.t_hot
+                    taken = min(rise, self.heat_below)
+                    self.heat_below -= taken
+                    from_below += taken
+                    self.t_avg += rise - taken
                     rules.append("lower_bound")
             elif t_s <= self.t_cold + delta:
                 # The cold layer has passed the sensor: f >= f_hi.
                 cap = self.t_ch - f_hi * span
-                if self.t_avg > cap:
-                    self.t_avg = cap
+                if self.t_hot > cap:
+                    # Group 3 splits the step between T_avg and L.
+                    self.t_avg -= self.t_hot - cap
                     rules.append("cold_cap")
             else:
                 # The thermocline is at the sensor: s = (t_s - t_cold) / (t_ch - t_cold),
@@ -1402,17 +1457,16 @@ class TankModel:
                 f_s = f_hi - s * (f_hi - f_lo)
                 t_s_avg = self.t_ch - f_s * span
                 cap = t_s_avg + o.sensor_margin
-                if self.t_avg > cap:
-                    self.t_avg = cap
+                if self.t_hot > cap:
+                    self.t_avg -= self.t_hot - cap
                     rules.append("thermocline_cap")
         self._clamp()
         if not rules:
             return []
-        return [
-            self._record(
-                now, EventKind.SENSOR_BOUND, {"rules": rules, "sensor": t_s}, before
-            )
-        ]
+        change: dict[str, Any] = {"rules": rules, "sensor": t_s}
+        if from_below > 0:
+            change["from_below"] = from_below
+        return [self._record(now, EventKind.SENSOR_BOUND, change, before)]
 
     # ----- heating runs -------------------------------------------------------------------
 
@@ -1536,6 +1590,7 @@ class TankModel:
             self._classifier.clear_pending(until=t_end)
             return [*events, self._record(now, EventKind.CHARGE, change, before)]
         self.t_avg = self.t_ch = self._bal_avg = self._bal_ch = charge
+        self.heat_below = 0.0
         self._clamp()
         self._last_reset = now
         self._reset_interval(now)
@@ -1672,6 +1727,7 @@ class TankModel:
             "short_runs": self._short_runs,
             "last_run_short": self._last_run_short,
             "heat_uncredited": self._heat_uncredited,
+            "heat_below_hot_layer": self.heat_below,
             "unavailable": self._unavailable,
             "down_since": {s: t.isoformat() for s, t in self._down_since.items()},
             "humidity_reports": {
@@ -1768,6 +1824,8 @@ class TankModel:
             model._short_runs = int(data.get("short_runs", 0))
             model._last_run_short = bool(data.get("last_run_short", False))
             model._heat_uncredited = float(data.get("heat_uncredited", 0.0))
+            # Added with the heat below the hot layer: older saved states lack it.
+            model.heat_below = float(data.get("heat_below_hot_layer", 0.0))
             model._unavailable = {
                 s: float(v) for s, v in data.get("unavailable", {}).items()
             }

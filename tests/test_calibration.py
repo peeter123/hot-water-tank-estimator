@@ -1901,3 +1901,42 @@ def test_a_malformed_quiet_window_is_ignored_and_the_rest_is_kept() -> None:
     assert restored._window is None  # noqa: SLF001
     assert restored._drop == "armed"  # noqa: SLF001
     assert restored.values["other_hot_share"] == 0.22
+
+
+def _press_rig_with_heat_below() -> Rig:
+    """T_ch 55 C, T_cold 14 C, T_avg 50 C and L 3 K at a draw end: T_hot 47 C, cold fraction 8 / 41."""
+    rig = undo_rig_55()
+    finish_draw(rig, T0 + 6 * MINUTE, 8 / 41)
+    rig.model.t_avg += 3.0
+    rig.model.heat_below = 3.0
+    assert rig.model.t_avg == pytest.approx(50.0, abs=0.01)
+    assert rig.model.cold_fraction == pytest.approx(8 / 41, abs=1e-3)
+    return rig
+
+
+def undo_rig_55() -> Rig:
+    """A charged tank at 55 C with no loss and cold water at 14 C."""
+    return Rig(t_avg=55.0, loss_coefficient=0.0, cold_mean=14.0)
+
+
+def test_press_with_heat_below_the_hot_layer() -> None:
+    """The press takes (0.50 - 0.195) * 41 = 12.5 K off T_avg and keeps L 3 K: cold fraction 0.50, litres 0."""
+    rig = _press_rig_with_heat_below()
+    result = press(rig, T0 + 9 * MINUTE)
+    assert result.accepted
+    assert result.drop == pytest.approx((0.5 - 8 / 41) * 41, abs=0.01)
+    assert rig.model.t_avg == pytest.approx(37.5, abs=0.01)
+    assert rig.model.heat_below == pytest.approx(3.0)
+    assert rig.model.cold_fraction == pytest.approx(0.5, abs=0.001)
+    assert rig.model.tank_litres_exact == pytest.approx(0.0, abs=0.1)
+
+
+def test_undo_with_heat_below_the_hot_layer() -> None:
+    """After that press, undo raises T_avg by 12.5 K to 50.0 C and L stays 3 K."""
+    rig = _press_rig_with_heat_below()
+    press(rig, T0 + 9 * MINUTE)
+    done = undo(rig, T0 + 10 * MINUTE)
+    assert done is not None
+    assert done.rise == pytest.approx(12.5, abs=0.01)
+    assert rig.model.t_avg == pytest.approx(50.0, abs=0.01)
+    assert rig.model.heat_below == pytest.approx(3.0)

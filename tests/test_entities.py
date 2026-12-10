@@ -18,6 +18,7 @@ from custom_components.hot_water_tank_estimator.const import (
 from custom_components.hot_water_tank_estimator.model import ModelOptions, TankModel
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from .common import (
@@ -135,6 +136,35 @@ async def test_the_tank_sensor_temperature_shows_the_reading(
     hass.states.async_set(TANK, "54.2", ATTRIBUTES[TANK])
     await hass.async_block_till_done()
     assert hass.states.get(eid).state == "54.2"
+
+
+async def test_the_tank_average_shows_the_heat_below_the_hot_layer(
+    hass: HomeAssistant,
+) -> None:
+    """3 K of heat below the hot layer on a 285 L tank read 3 * 1.163 * 285 / 1000 = 0.99 kWh."""
+    set_sources(hass)
+    entry = await setup_entry(hass, {**FULL_OPTIONS, "volume": 285.0})
+    eid = entity_id(hass, entry, "sensor", "tank_average")
+    state = hass.states.get(eid)
+    assert state is not None
+    assert state.attributes["heat_below_hot_layer"] == 0
+    await hass.services.async_call(
+        DOMAIN,
+        "set_tank_state",
+        {
+            "entity_id": entity_id(hass, entry, "sensor", "tank_litres"),
+            "tank_average": 45,
+            "charged_temperature": 55,
+        },
+        blocking=True,
+    )
+    estimator = entry.runtime_data
+    estimator.model.heat_below = 3.0
+    async_dispatcher_send(hass, estimator.signal)
+    await hass.async_block_till_done()
+    state = hass.states.get(eid)
+    assert state is not None
+    assert state.attributes["heat_below_hot_layer"] == 0.99
 
 
 async def test_the_tank_sensor_temperature_is_in_celsius(

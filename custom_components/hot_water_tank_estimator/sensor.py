@@ -88,6 +88,16 @@ def _tank_sensor_attributes(estimator: TankEstimator) -> dict[str, Any]:
     }
 
 
+def _tank_average_attributes(estimator: TankEstimator) -> dict[str, Any]:
+    """Return the heat below the hot layer in kWh: heat in the tank that is not hot water yet."""
+    model = estimator.model
+    return {
+        "heat_below_hot_layer": round(
+            model.heat_below * heat_capacity(model.options.volume), 2
+        )
+    }
+
+
 ESTIMATE_SENSORS: tuple[TankSensorDescription, ...] = (
     TankSensorDescription(
         key="tank_litres",
@@ -162,6 +172,7 @@ TANK_AVERAGE = TankSensorDescription(
     state_class=SensorStateClass.MEASUREMENT,
     suggested_display_precision=1,
     value_fn=lambda e: round(e.model.t_avg, 2),
+    attributes_fn=_tank_average_attributes,
 )
 
 
