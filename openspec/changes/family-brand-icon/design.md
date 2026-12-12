@@ -118,8 +118,9 @@ It loads the script by path with `importlib`, like `tests/test_backtest.py`.
 - **[Risk]** The browser or Home Assistant caches the old images, so the live check looks wrong.
   - **Mitigation:** check with a hard reload. The brand API sets its own cache headers, so a new browser session
     confirms the result.
-- **[Trade-off]** For `logo@2x.png` the brand view falls back to `logo.png` and then `icon.png`, so it serves the
-  256 px icon, not `icon@2x.png`. The logo slots in the UI are small, so this is accepted.
+- **[Trade-off]** For `logo@2x.png` and `dark_logo@2x.png` the brand view's chains end at `logo.png` and then
+  `icon.png`, so they serve the 256 px icon, not `icon@2x.png`. The logo slots in the UI are small, so this is
+  accepted.
 - **[Trade-off]** The drop becomes a dot at 32 px. The white lower part still carries the icon at that size, as
   mockup rounds 3 and 4 showed.
 

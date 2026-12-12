@@ -73,20 +73,22 @@ Applies to every group:
 
 ## 2. Live rollout and check
 
-- [ ] 2.1 Live, requires the user's explicit authorization: run the deploy script with `-Status` first. Record
+- [x] 2.1 Live, requires the user's explicit authorization: run the deploy script with `-Status` first. Record
   which brand files differ and whether the old `logo*` and `dark_*` files are reported as only on the host. Then
   deploy the integration folder. No restart is needed (no Python change). Verify: the script reports the two icons
   uploaded and nothing outside the integration.
-- [ ] 2.2 Live, requires the user's explicit authorization if anything is removed: check the live
+- [x] 2.2 Live, requires the user's explicit authorization if anything is removed: check the live
   `/config/custom_components/hot_water_tank_estimator/brand/` folder. If any of the six old files is still there,
   ask the user, then remove exactly those files. Verify: the live folder lists only `icon.png` and `icon@2x.png`.
-- [ ] 2.3 Live check, read-only: open Settings, Devices and services, and the integration's own page, in light and
+- [x] 2.3 Live check, read-only: open Settings, Devices and services, and the integration's own page, in light and
   in dark theme, after a hard reload. Through the brand API, also request `icon.png`, `logo.png` and
   `dark_icon.png` with `placeholder=no`. Verify: all three return the new orange tile and the UI shows it in both
   themes. Record the date, time and result in `private/installation.md`.
-- [ ] 2.4 User review: the user confirms the live icon in both themes. Record the decision with its date in this
+- [x] 2.4 User review: the user confirms the live icon in both themes. Record the decision with its date in this
   task. Rollback if rejected: redeploy the previous commit's integration folder (task 2.1 steps) and record it in
   `private/installation.md`.
+  - 2026-12-12: approved. The user confirmed the new icon on Settings, Devices and services and on the
+    integration's own page, in light and dark theme, after a hard reload. No rollback.
 
 ## 3. Version bump
 
