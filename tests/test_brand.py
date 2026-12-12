@@ -1,5 +1,6 @@
 """Tests of the brand images and of the script that draws them."""
 
+import ast
 import importlib.util
 from pathlib import Path
 import struct
@@ -28,6 +29,19 @@ def load_script() -> ModuleType:
 
 
 brand = load_script()
+
+
+def test_script_imports_only_the_standard_library() -> None:
+    """The script draws with the standard library alone."""
+    tree = ast.parse((ROOT / "scripts" / "brand.py").read_text(encoding="utf-8"))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.add(node.module.split(".")[0])
+    assert names
+    assert names <= set(sys.stdlib_module_names)
 
 
 def read_png(data: bytes) -> tuple[int, int, int, list[bytes]]:

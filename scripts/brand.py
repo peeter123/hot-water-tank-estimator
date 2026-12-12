@@ -43,8 +43,9 @@ PIPES: tuple[Segment, ...] = (
     ((150.0, 209.0), (170.0, 209.0)),
 )
 
-# The tangent points of the drop sit at the polar angle 90 degrees minus the half angle at the apex from the
-# centre, measured upwards; the sine of that half angle is the radius over the apex distance.
+# The half angle at the apex has the sine radius over apex distance. Measured from the upward vertical at the
+# centre, the tangent points lie at 90 degrees minus that angle on either side, so with y pointing down they are
+# centre + radius * (+-cos(half angle), -sin(half angle)).
 _HALF_ANGLE = math.asin(DROP_RADIUS / (DROP_CENTRE[1] - DROP_APEX[1]))
 _TANGENT_DX = DROP_RADIUS * math.sin(math.pi / 2 - _HALF_ANGLE)
 _TANGENT_DY = DROP_RADIUS * math.cos(math.pi / 2 - _HALF_ANGLE)
@@ -102,7 +103,8 @@ def drop_distance(px: float, py: float) -> float:
     """Signed distance to the drop: a circle joined to the tangent triangle from its apex.
 
     The kite (apex, tangent point, centre, tangent point) joined with the circle covers the same shape as the
-    triangle (apex and the two tangent points) joined with the circle, and its distance is exact.
+    triangle (apex and the two tangent points) joined with the circle. The distance is exact outside the shape and
+    only a bound inside it, which is all the one-pixel anti-aliasing needs.
     """
     cx, cy = DROP_CENTRE
     return min(

@@ -70,7 +70,7 @@ None.
     for dark mode or logos, so the live brand folder is checked after the deploy.
   - Verification: the integrations page and the integration's own page show the new tile in light and dark theme,
     and the brand API returns the new icon for `logo.png` and `dark_icon.png`.
-  - Rollback: deploy the previous commit's integration folder again.
+  - Rollback: deploy the integration folder as it was before this change again, from master.
 
 ## Out of scope
 

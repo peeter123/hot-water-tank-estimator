@@ -69,8 +69,11 @@ out of another white shape. Pixels are written non-premultiplied, as in the effi
 
 The drop is the union of a circle and the triangle formed by the apex and the circle's two tangent points,
 `centre + r * (+-cos 30 deg, -sin 30 deg)`. Its signed distance is the minimum of the circle's distance and an exact
-polygon distance (edge distances, with the sign from a crossing count). The approximate cone used in mockup round 2
-clipped the apex, so an exact distance is required.
+polygon distance (edge distances, with the sign from a crossing count). The script uses the kite apex, tangent point,
+centre, tangent point as that polygon: it covers the same shape, because the centre (y 101) lies below the tangent
+chord (y 91.5), so the extra part is inside the circle. The result is exact outside the drop, which is all the
+one-pixel anti-aliasing needs. The approximate cone used in mockup round 2 clipped the apex, so an exact distance is
+required.
 
 ### Files
 
@@ -129,5 +132,5 @@ It loads the script by path with `importlib`, like `tests/test_backtest.py`.
 1. Merge the code and the image changes. Nothing in the integration's Python changes.
 2. With the user's authorization, deploy the integration folder with the deploy script, check the live brand
    folder for stale files, and check the icon in light and dark theme.
-3. Rollback: deploy the previous commit's integration folder again. The old eight files come back and nothing else
-   changes.
+3. Rollback: on master, restore the integration folder as it was before this change (commit `d222110`) or revert
+   the change, and deploy it. The old eight files and version 0.2.0 come back and nothing else changes.
