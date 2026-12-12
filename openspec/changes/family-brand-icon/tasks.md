@@ -90,11 +90,12 @@ Applies to every group:
 
 ## 3. Version bump
 
-- [ ] 3.1 Bump the version by one minor step, from 0.2.0 to 0.3.0 (user decision 2026-12-12), in
+- [x] 3.1 Bump the version by one minor step, from 0.2.0 to 0.3.0 (user decision 2026-12-12), in
   `custom_components/hot_water_tank_estimator/manifest.json`, `pyproject.toml` and the expected version in
   `tests/test_manifest.py`. No tag and no release: those need the user's separate authorization. Verify:
-  `git grep -n "0\.2\.0"` finds only historical references (the v0.2.0 release notes in `docs/development.md`, and
-  `openspec/`), and `python scripts/lint.py` passes.
+  `git grep -n "0\.2\.0"` finds only historical references (the previous-release fixture note in
+  `docs/development.md`, the v0.2.0 fixture docstrings and comments in `tests/test_model.py` and
+  `tests/test_calibration.py`, and `openspec/`), and `python scripts/lint.py` passes.
 
 ## Workflow follow-up
 
