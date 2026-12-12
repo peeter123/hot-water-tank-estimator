@@ -1,192 +1,190 @@
-"""Draw the brand images of the integration into its ``brand/`` folder.
+"""Draw the integration's brand icon with the Python standard library only.
 
-Usage::
+Usage: python scripts/brand.py [output-folder]
 
-    uv run --with svg.path==7.1 --with pillow==13.0.0 scripts/brand.py <mdi-svg-folder> [<output-folder>]
+Writes icon.png (256 px) and icon@2x.png (512 px) into the integration's brand/ folder, or into the folder given as
+the first argument. The icon is a white hot water tank on a deep orange tile. The tank has an outline, a white cold
+lower part, a white drop in its upper part and two pipes leaving its bottom.
 
-``<mdi-svg-folder>`` holds ``radiator.svg`` and ``water-boiler.svg`` of the Pictogrammers ``@mdi/svg`` release
-(version 7.4.47 was used; ``npm pack @mdi/svg`` and unpack it). ``<output-folder>`` defaults to the integration's
-``brand`` folder. The drawing is made at 2048 px and scaled down for smooth edges. It writes ``icon.png`` (256),
-``icon@2x.png`` (512), and ``logo.png`` and ``logo@2x.png`` (the same square drawing, the largest size Home
-Assistant allows for the shortest side: 256 and 512), each with a dark slate outline and pipes. The four ``dark_``
-files (``dark_icon.png`` and so on) are the same drawing with a light grey outline and pipes, for dark backgrounds.
-Pillow is used for drawing.
-
-Credit: the heat waves are the top of the ``radiator`` glyph and the pipes are the bottom of the ``water-boiler``
-glyph of Material Design Icons, (c) Pictogrammers, under the Apache License 2.0 (full text in ``LICENSE-MDI`` in
-the repository root).
+The geometry below, in a 256 by 256 grid of design units (y down), is the source of the icon; the PNG files are
+generated from it. Shapes are rasterised with signed distance functions and one pixel of anti-aliasing.
 """
 
+import math
 from pathlib import Path
-import re
+import struct
 import sys
+import zlib
 
-from PIL import Image, ImageChops, ImageDraw
-from svg.path import Arc, parse_path
+DESIGN = 256.0
+TILE_COLOUR = (0xD8, 0x43, 0x15)
+LINE_WIDTH = 12.0
 
-CANVAS = 2048
-HOT = (255, 72, 9)
-WARM = (255, 183, 77)
-COLD = (24, 108, 255)
-RIM = (120, 144, 156)  # the gauge face, and the outline of the dark variants
-BAND = 120  # the height of the yellow band between the layers
-INK = (55, 71, 79)
-WHITE = (255, 255, 255)
-INTEGRATION = Path(__file__).resolve().parent.parent / (
-    "custom_components/hot_water_tank_estimator"
+Point = tuple[float, float]
+Segment = tuple[Point, Point]
+Box = tuple[float, float, float, float, float]
+
+TILE: Box = (
+    128.0,
+    128.0,
+    128.0,
+    128.0,
+    56.0,
+)  # centre x, centre y, half width, half height, radius
+TANK: Box = (128.0, 119.0, 58.0, 72.0, 40.0)  # x 70..186, y 47..191 on its centre line
+SPLIT_Y = 131.0  # below this line the inside of the tank is the white cold part
+DROP_CENTRE: Point = (128.0, 101.0)
+DROP_RADIUS = 19.0
+DROP_APEX: Point = (128.0, 63.0)
+PIPES: tuple[Segment, ...] = (
+    ((106.0, 195.0), (106.0, 209.0)),
+    ((106.0, 209.0), (86.0, 209.0)),
+    ((150.0, 195.0), (150.0, 209.0)),
+    ((150.0, 209.0), (170.0, 209.0)),
 )
 
+# The tangent points of the drop sit at the polar angle 90 degrees minus the half angle at the apex from the
+# centre, measured upwards; the sine of that half angle is the radius over the apex distance.
+_HALF_ANGLE = math.asin(DROP_RADIUS / (DROP_CENTRE[1] - DROP_APEX[1]))
+_TANGENT_DX = DROP_RADIUS * math.sin(math.pi / 2 - _HALF_ANGLE)
+_TANGENT_DY = DROP_RADIUS * math.cos(math.pi / 2 - _HALF_ANGLE)
+DROP_KITE: tuple[Point, ...] = (
+    DROP_APEX,
+    (DROP_CENTRE[0] + _TANGENT_DX, DROP_CENTRE[1] - _TANGENT_DY),
+    DROP_CENTRE,
+    (DROP_CENTRE[0] - _TANGENT_DX, DROP_CENTRE[1] - _TANGENT_DY),
+)
 
-def glyph_path(folder: Path, name: str) -> str:
-    """Return the path data of an MDI glyph."""
-    svg = (folder / f"{name}.svg").read_text("utf-8")
-    match = re.search(r'\sd="([^"]+)"', svg)
-    assert match
-    return match.group(1)
-
-
-def split_subpaths(d: str) -> list[str]:
-    """Split path data at each move command."""
-    return re.findall(r"[Mm][^Mm]*", d)
-
-
-def glyph_mask(d: str, scale: float, left: float, top: float) -> Image.Image:
-    """Return a mask of path data (even-odd fill), mapped from its 24-unit grid to the canvas."""
-    mask = Image.new("L", (CANVAS, CANVAS), 0)
-    for part in split_subpaths(d):
-        points = []
-        for segment in parse_path(part):
-            steps = 48 if isinstance(segment, Arc) else 1
-            for i in range(steps):
-                p = segment.point(i / steps)
-                points.append((left + p.real * scale, top + p.imag * scale))
-        piece = Image.new("L", mask.size, 0)
-        ImageDraw.Draw(piece).polygon(points, fill=255)
-        mask = ImageChops.difference(mask, piece)
-    return mask
+SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def fill(image: Image.Image, mask: Image.Image, colour: tuple[int, int, int]) -> None:
-    """Paint a colour through a mask."""
-    image.paste(Image.new("RGBA", image.size, (*colour, 255)), (0, 0), mask)
+def box_distance(px: float, py: float, box: Box) -> float:
+    """Signed distance from a point to a filled rounded box."""
+    cx, cy, hw, hh, r = box
+    qx = abs(px - cx) - (hw - r)
+    qy = abs(py - cy) - (hh - r)
+    return math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - r
 
 
-def rounded(box: tuple[int, int, int, int], radius: int) -> Image.Image:
-    """Return a mask of a rounded rectangle."""
-    mask = Image.new("L", (CANVAS, CANVAS), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(box, radius, fill=255)
-    return mask
+def outline_distance(px: float, py: float, box: Box, width: float) -> float:
+    """Signed distance to the outline of a rounded box, stroked on its edge."""
+    return abs(box_distance(px, py, box)) - width / 2
 
 
-def smoothstep(x: float) -> float:
-    """Ease from 0 to 1 over 0 <= x <= 1, with no slope at the ends."""
-    return x * x * (3 - 2 * x)
+def cold_distance(px: float, py: float) -> float:
+    """Signed distance to the part of the tank box below the split."""
+    return max(box_distance(px, py, TANK), SPLIT_Y - py)
 
 
-def mix(a: tuple[int, int, int], b: tuple[int, int, int], x: float) -> tuple[int, ...]:
-    """Blend colour a into colour b by x."""
-    return tuple(round(p + (q - p) * x) for p, q in zip(a, b, strict=True))
+def capsule_distance(px: float, py: float, segment: Segment, width: float) -> float:
+    """Signed distance to a line segment with round caps."""
+    (ax, ay), (bx, by) = segment
+    dx, dy = bx - ax, by - ay
+    t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)
+    t = min(max(t, 0.0), 1.0)
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy)) - width / 2
 
 
-def layers(split: int) -> Image.Image:
-    """Return the colours of the tank water: hot above the split, cold below it.
+def polygon_distance(px: float, py: float, polygon: tuple[Point, ...]) -> float:
+    """Exact signed distance to a simple polygon: edge distances, with the sign from a crossing count."""
+    best = math.inf
+    inside = False
+    for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1], strict=True):
+        dx, dy = bx - ax, by - ay
+        t = min(max(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0.0), 1.0)
+        best = min(best, math.hypot(px - (ax + t * dx), py - (ay + t * dy)))
+        if (ay > py) != (by > py) and px < ax + (py - ay) * dx / dy:
+            inside = not inside
+    return -best if inside else best
 
-    The yellow band starts at the split. Its first third eases from the hot colour into yellow
-    (smoothstep), its middle third is plain yellow, and its last third eases from yellow into
-    the cold colour, so the band has no hard edges.
+
+def drop_distance(px: float, py: float) -> float:
+    """Signed distance to the drop: a circle joined to the tangent triangle from its apex.
+
+    The kite (apex, tangent point, centre, tangent point) joined with the circle covers the same shape as the
+    triangle (apex and the two tangent points) joined with the circle, and its distance is exact.
     """
-    third = BAND // 3
-    column = Image.new("RGBA", (1, CANVAS))
-    for y in range(CANVAS):
-        if y < split:
-            colour = HOT
-        elif y < split + third:
-            colour = mix(HOT, WARM, smoothstep((y - split + 0.5) / third))
-        elif y < split + BAND - third:
-            colour = WARM
-        elif y < split + BAND:
-            colour = mix(
-                WARM, COLD, smoothstep((y - split - BAND + third + 0.5) / third)
-            )
-        else:
-            colour = COLD
-        column.putpixel((0, y), (*colour, 255))
-    return column.resize((CANVAS, CANVAS))
-
-
-def draw(folder: Path, outline: tuple[int, int, int] = INK) -> Image.Image:
-    """Draw the tank with its gauge and pipes under heat waves, at the canvas size.
-
-    ``outline`` is the colour of the tank outline and the pipes.
-    """
-    image = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
-    left, right, top, bottom, radius, inset = 640, 1408, 400, 1700, 260, 56
-
-    # Pipes: the bottom of the water-boiler glyph, under the tank.
-    legs = glyph_mask(
-        glyph_path(folder, "water-boiler"), 64, 1024 - 12 * 64, 1640 - 18 * 64
+    cx, cy = DROP_CENTRE
+    return min(
+        math.hypot(px - cx, py - cy) - DROP_RADIUS, polygon_distance(px, py, DROP_KITE)
     )
-    legs.paste(0, (0, 0, CANVAS, 1640))
-    fill(image, legs, outline)
 
-    # Tank: dark outline, then hot layer over the thermocline over the cold layer.
-    rim = rounded((left, top, right, bottom), radius)
-    fill(image, rim, outline)
-    inner = rounded(
-        (left + inset, top + inset, right - inset, bottom - inset), radius - inset
+
+def coverage(distance: float, size: int) -> float:
+    """Pixel coverage from a signed distance in design units."""
+    return min(max(0.5 - distance * size / DESIGN, 0.0), 1.0)
+
+
+def pixel_colour(
+    tile: float,
+    outline: float,
+    cold: float,
+    drop: float,
+    pipes: float,
+    tile_colour: tuple[int, int, int] = TILE_COLOUR,
+) -> tuple[int, int, int, int]:
+    """Composite the shape coverages into one non-premultiplied RGBA pixel."""
+    white = max(outline, cold, drop, pipes)
+    r, g, b = (round(c + (255 - c) * white) for c in tile_colour)
+    return (r, g, b, round(255 * tile))
+
+
+def pixel(i: int, j: int, size: int) -> tuple[int, int, int, int]:
+    """The RGBA pixel in column i, row j of a size by size icon."""
+    px = (i + 0.5) * DESIGN / size
+    py = (j + 0.5) * DESIGN / size
+    return pixel_colour(
+        tile=coverage(box_distance(px, py, TILE), size),
+        outline=coverage(outline_distance(px, py, TANK, LINE_WIDTH), size),
+        cold=coverage(cold_distance(px, py), size),
+        drop=coverage(drop_distance(px, py), size),
+        pipes=coverage(
+            min(capsule_distance(px, py, s, LINE_WIDTH) for s in PIPES), size
+        ),
     )
-    split = top + int((bottom - top) * 0.52)
-    image.paste(layers(split), (0, 0), inner)
-
-    # Gauge: grey face in a dark ring, centred in the hot layer, with a dark needle and hub.
-    d = ImageDraw.Draw(image)
-    cx, r = 1024, 200
-    cy = (top + inset + split) // 2
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(*INK, 255))
-    d.ellipse((cx - r + 40, cy - r + 40, cx + r - 40, cy + r - 40), fill=(*RIM, 255))
-    d.line((cx, cy, cx + 90, cy - 85), fill=(*INK, 255), width=34)
-    d.ellipse((cx - 36, cy - 36, cx + 36, cy + 36), fill=(*INK, 255))
-
-    # Heat waves: the three waves at the top of the radiator glyph.
-    scale = 36
-    waves = Image.new("L", image.size, 0)
-    for part in split_subpaths(glyph_path(folder, "radiator"))[:3]:
-        shape = glyph_mask(part, scale, 1024 - 12.1 * scale, 40 - 2 * scale)
-        waves = ImageChops.lighter(waves, shape)
-    fill(image, waves, HOT)
-    return image
 
 
-def fit(image: Image.Image) -> Image.Image:
-    """Scale the drawing so that the top margin equals the bottom margin, which is kept as drawn."""
-    box = image.getbbox()
-    assert box
-    cropped = image.crop(box)
-    margin = CANVAS - box[3]
-    height = box[3] - margin
-    width = round(cropped.width * height / cropped.height)
-    cropped = cropped.resize((width, height), Image.LANCZOS)
-    out = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    out.paste(cropped, ((CANVAS - width) // 2, margin))
-    return out
+def draw(size: int) -> list[bytes]:
+    """Draw the icon at size by size pixels; one bytes row of RGBA per scanline."""
+    return [
+        bytes(v for i in range(size) for v in pixel(i, j, size)) for j in range(size)
+    ]
+
+
+def _chunk(kind: bytes, data: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data))
+    )
+
+
+def png_bytes(width: int, height: int, rows: list[bytes]) -> bytes:
+    """Encode 8-bit RGBA rows as a PNG file."""
+    raw = b"".join(b"\x00" + row for row in rows)
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (
+        SIGNATURE
+        + _chunk(b"IHDR", header)
+        + _chunk(b"IDAT", zlib.compress(raw, 9))
+        + _chunk(b"IEND", b"")
+    )
 
 
 def main() -> None:
-    """Write the brand images."""
-    folder = Path(sys.argv[1])
-    out = Path(sys.argv[2]) if len(sys.argv) > 2 else INTEGRATION / "brand"
-    out.mkdir(parents=True, exist_ok=True)
-    for prefix, outline in (("", INK), ("dark_", RIM)):
-        big = fit(draw(folder, outline))
-        for name, size in (
-            ("icon.png", 256),
-            ("icon@2x.png", 512),
-            ("logo.png", 256),
-            ("logo@2x.png", 512),
-        ):
-            big.resize((size, size), Image.LANCZOS).save(
-                out / f"{prefix}{name}", optimize=True
-            )
+    """Write icon.png and icon@2x.png."""
+    root = Path(__file__).resolve().parents[1]
+    folder = (
+        Path(sys.argv[1])
+        if len(sys.argv) > 1
+        else root / "custom_components" / "hot_water_tank_estimator" / "brand"
+    )
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, size in (("icon.png", 256), ("icon@2x.png", 512)):
+        data = png_bytes(size, size, draw(size))
+        (folder / name).write_bytes(data)
+        print(f"wrote {folder / name} ({size} x {size}, {len(data)} bytes)")
 
 
 if __name__ == "__main__":

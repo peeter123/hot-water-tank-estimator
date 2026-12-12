@@ -24,7 +24,7 @@ Applies to every group:
 
 ## 1. Family brand icon, generator and test
 
-- [ ] 1.1 Rewrite `scripts/brand.py` with the Python standard library only, following the design:
+- [x] 1.1 Rewrite `scripts/brand.py` with the Python standard library only, following the design:
   - the 256 unit grid, the signed-distance shapes (tile, tank outline, cold fill below the split, exact drop, pipes)
     and the compositing formula;
   - the PNG writer;
@@ -33,13 +33,13 @@ Applies to every group:
 
   Verify: `python scripts/brand.py <scratch folder>` writes only `icon.png` and `icon@2x.png` there, without any
   installed package, and `python scripts/lint.py` reports nothing for the script.
-- [ ] 1.2 Regenerate the brand folder:
+- [x] 1.2 Regenerate the brand folder:
   - run `python scripts/brand.py` to rewrite `icon.png` and `icon@2x.png`;
   - `git rm` exactly `custom_components/hot_water_tank_estimator/brand/logo.png`, `brand/logo@2x.png`,
     `brand/dark_icon.png`, `brand/dark_icon@2x.png`, `brand/dark_logo.png` and `brand/dark_logo@2x.png`.
 
   Verify: `git status` shows those six deletions and two modified icons, and nothing else in `brand/`.
-- [ ] 1.3 Add `tests/test_brand.py` as the design's "Test" section lists:
+- [x] 1.3 Add `tests/test_brand.py` as the design's "Test" section lists:
   - brand folder contents;
   - the PNG reader;
   - the six probe pixels at 256 and 512 px;
@@ -49,17 +49,19 @@ Applies to every group:
 
   Load the script by path as `tests/test_backtest.py` does. Verify: the new tests pass. Then change one geometry
   constant locally without regenerating, confirm that the redraw test fails, and revert the change.
-- [ ] 1.4 User review: show the user the regenerated `icon@2x.png` and a 48 px rendering next to the efficiency
+- [x] 1.4 User review: show the user the regenerated `icon@2x.png` and a 48 px rendering next to the efficiency
   icon, on light and dark backgrounds. Record the user's approval or requested tweaks, with the date, in this task.
   Apply any tweak in 1.1 and repeat 1.2 and 1.3 before going on.
-- [ ] 1.5 Remove the MDI licence:
+  - 2026-12-12: approved as generated (256, 128, 48 and 32 px on light and dark, next to the efficiency icon). No
+    tweaks.
+- [x] 1.5 Remove the MDI licence:
   - `git rm LICENSE-MDI`;
   - in `README.md`'s License section, replace the MDI paragraph with one sentence that `scripts/brand.py` draws the
     brand icon from its own geometry, under the repository's MIT licence.
 
   Verify: `git grep -n -i -E "LICENSE-MDI|Pictogrammers|svg\.path|pillow"` finds nothing outside `openspec/` and
   `private/`.
-- [ ] 1.6 Update the docs that describe the brand images:
+- [x] 1.6 Update the docs that describe the brand images:
   - **"Brand images" in `docs/development.md`:** two files, a white tank on a deep orange tile, the standard library
     only, `python scripts/brand.py [output-folder]`, and the redraw test. Remove the pillow and svg.path pins.
   - **The `brands` comment in `quality_scale.yaml`:** the folder holds `icon.png` and `icon@2x.png`, drawn by

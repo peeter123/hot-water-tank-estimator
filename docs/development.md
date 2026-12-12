@@ -51,9 +51,11 @@ change the test environment. The volume is rebuilt when
 `scripts/hassfest_container.py` and the image's Python, so a change to any of them rebuilds it;
 `docker volume rm hwte-hassfest` resets it by hand.
 
-`scripts/brand.py` draws the images in `brand/` from the MDI `radiator` and `water-boiler` glyphs and writes eight
-files (icon and logo at 256 and 512 px, each with a `dark_` variant). Run it with
-`uv run --with svg.path==7.1 --with pillow==13.0.0 scripts/brand.py <mdi-svg-folder>` (usage in its docstring).
+`scripts/brand.py` draws the brand images in `brand/` with the Python standard library only: a white tank on a deep
+orange tile, in two files, `icon.png` (256 px) and `icon@2x.png` (512 px). Home Assistant falls back to the icon for
+the logo and dark names. Run it with `python scripts/brand.py [output-folder]`; without an argument it rewrites the
+integration's `brand/` folder. `tests/test_brand.py` redraws the 256 px icon and compares it with the committed file,
+so change the geometry in the script and regenerate the files together.
 
 The Claude Code hook in `.claude/settings.json` runs `scripts/check_on_edit.py` after every Edit or Write. It
 handles each file type differently:

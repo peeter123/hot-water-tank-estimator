@@ -604,8 +604,4 @@ See [docs/development.md](docs/development.md). `python scripts/lint.py` runs al
 
 MIT, see [LICENSE](LICENSE).
 
-The images in `custom_components/hot_water_tank_estimator/brand/` use parts of two Material Design Icons glyphs, the
-heat waves of `radiator` and the pipes of `water-boiler`, from the Pictogrammers `@mdi/svg` package (version
-7.4.47). They are (c) Pictogrammers and licensed under the
-Apache License 2.0, whose text is in [LICENSE-MDI](LICENSE-MDI). `scripts/brand.py` draws them, with a light grey
-outline in the `dark_` variants for dark backgrounds.
+`scripts/brand.py` draws the brand icon from its own geometry, under the repository's MIT licence.

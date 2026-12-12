@@ -7,7 +7,9 @@ rules:
     comment: Nothing is polled; state changes and a timer drive the estimate.
   brands:
     status: done
-    comment: The brand folder holds icon, logo and their @2x and dark_ variants (drawn by scripts/brand.py).
+    comment: >-
+      The brand folder holds icon.png and icon@2x.png, drawn by scripts/brand.py. Home Assistant falls back to
+      the icon for the logo and dark names.
   common-modules:
     status: done
     comment: const.py holds the shared constants and entity.py the base entity; there is no coordinator.

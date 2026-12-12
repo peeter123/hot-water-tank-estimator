@@ -96,23 +96,6 @@ Added 2026-11-26 at the user's request.
 - **Unblocks.** "Manifest categories, after the next Home Assistant release" above waits for a test package that
   targets 2026.11; `pytest-homeassistant` 2026.11.x is that package, so its steps can follow this item.
 
-## Brand icon in the style of heatpump-efficiency-integration
-
-Added 2026-12-09 at the user's request.
-
-- **Why.** The author's integrations should look like one family. The icon of `heatpump-efficiency-integration`
-  (in its `custom_components/heatpump_efficiency/brand/`) is a white line drawing (an outdoor unit with a fan ring
-  and an arrow to the upper right) on a green rounded tile. Its `scripts/brand.py` draws it from geometry with the
-  Python standard library only, and a test redraws the 256 px icon and compares it with the committed file.
-- **Now.** `scripts/brand.py` here draws a coloured tank (red top, blue bottom, a dial, heat waves) from the MDI
-  `radiator` and `water-boiler` glyphs, with pillow and svg.path, and writes icon and logo at 256 and 512 px, each
-  with a `dark_` variant.
-- **Direction.** Draw a white tank glyph on a rounded tile with the same corner radius, line width and padding as
-  the efficiency icon; pick the tile colour (the same green, or a colour of its own for the family). Port the
-  generator to the standard library and add the redraw test. Decide whether the `dark_` variants and the logo are
-  still needed, since a white glyph on a solid tile reads on both themes. Update "Brand images" in
-  `docs/development.md` and the pins there.
-
 ## Rewrite the README to the README style rules
 
 Added 2026-12-09 at the user's request. A restructure, so it starts with a keep, move or remove table for the user
