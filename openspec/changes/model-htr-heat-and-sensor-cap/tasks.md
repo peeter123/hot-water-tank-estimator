@@ -138,18 +138,22 @@ Applies to every group:
 
 ## 5. Live installation
 
-- [ ] 5.1 With the user's explicit authorization: deploy with the config workspace's `scripts/deploy.ps1` and
+- [x] 5.1 With the user's explicit authorization: deploy with the config workspace's `scripts/deploy.ps1` and
   restart Home Assistant. Verify through the diagnostics that the entry loads, the state has `heat_below_hot_layer`,
   and the log has no errors from the integration. Record in `private/installation.md` (dated).
-- [ ] 5.2 After the next interval with heat outside a run, day or night (reading only): check in the diagnostics and
+- [x] 5.2 After the next interval with heat outside a run, day or night (reading only): check in the diagnostics and
   the history that L grew by that heat, the tank water litres did not rise with it, and the cap steps record mixing.
   Record the numbers in `private/installation.md`. Verify: the record names the interval and the numbers.
-- [ ] 5.3 After at least 3 closures: compare their charge errors (diagnostics) with the group 1 baseline. Record in
+- [x] 5.3 After at least 3 closures: compare their charge errors (diagnostics) with the group 1 baseline. Record in
   `private/installation.md`, and in `docs/model.md` any new learning, without installation-specific IDs. Verify: the
   record exists, and `python scripts/lint.py` passes.
-- [ ] 5.4 Update the backlog item "Live check carried over: heat outside a heating run" with the result of 5.2, so it
+- [x] 5.4 Update the backlog item "Live check carried over: heat outside a heating run" with the result of 5.2, so it
   keeps only the cooling-season check. User review: record the user's verdict on the live result with its date here.
   Verify: `openspec/backlog.md` and this task hold the result.
+  - 2026-12-26, user review: accepted as it is live. 5.2 passes: the heat below the hot layer grew by the counted heat
+    (2.38 of 2.39 kWh on 2026-12-17, 2.66 of 2.64 kWh on 2026-12-22) and the litres did not rise with it. 5.3 misses
+    decision 6: on the same export and parameters the given error went from 3.17 K (group 1 code) to 3.29 K, its
+    signed mean from +1.06 to +2.90 K. The user accepted this with a backlog item for the warm charge errors.
 
 ## Workflow follow-up
 

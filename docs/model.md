@@ -346,6 +346,10 @@ A reading 0.1 K lower moves the cap by 0.1 / `delta` of the distance from `t_ch`
 
 - **The lower bound** corrects overcounted small draws and keeps the model from emptying while the sensor still reads
   hot. A 141 L shower at a cold fraction of about 0.31 left the sensor unchanged, which is within `h - w / 2 = 0.325`.
+  A possible weakness: the sensor lags a long draw, so the bound can raise `t_avg` during and after a shower, seen
+  clearly in two showers of a later history export. A replay without the bound closed those intervals lower, but
+  removing a raise lowers `t_avg` in any case, the same export closed warm in intervals without such raises too, and
+  earlier exports gave mixed results. The cause of the warm closures is not settled, and the rule stays.
 - **The in-between reading is only an upper cap, never a raise.** In a long drain the linear reading fits the start
   and then reads too warm, because the thermocline widens during a long draw. Raising the model towards it would show
   water that is not there. As a cap it pulls the hot layer down when draws went uncounted, such as a shower that was
@@ -678,7 +682,8 @@ sensor there are no closures, and `k` comes from quiet windows only.
   later gave estimates up to about twice as high: the sensor falls faster than the tank loses heat as the tank ages
   after a charge, a likely cause being the thermocline creeping up towards the sensor. The data shows the timing, not
   the mechanism, and 12 hours is tight: 10 and 12 hours remove the same windows, and a window at 13 hours was already
-  high. A run with no charged temperature and a manual `set_tank_state` are not charges for this rule. Then
+  high. A later export kept to the usual range with the rule. A run with no charged temperature and a manual
+  `set_tank_state` are not charges for this rule. Then
   `k = rate / (t_mean - t_ambient)`, with the sensor's fall in K/h, its time-weighted mean reading, and the
   time-weighted mean of the ambient temperature in use over the window. The last 10
   windows are averaged. From 3 estimates on their mean is the loss coefficient in use, and the closure fit holds it.

@@ -24,14 +24,13 @@ authorization: at the next humidity silence of at least 2 hours, check that
 
 Record the evidence in `private/installation.md`.
 
-## Live check carried over: heat outside a heating run
+## Live check carried over: heat outside a heating run in the cooling season
 
 Carried over from `harden-sources-and-heat-input`, which counts a counter increase outside a heating run as energy
 only (no charge, no start-up energy), with the heat in the closure equation, while the option "Count heat outside
 heating runs" is on (default off; on for the development installation).
-- **Heating season.** Heat outside runs occurs from late November 2026 as HTR, heat recovery while the heat pump heats
-  the house. The change `model-htr-heat-and-sensor-cap` (proposed 2026-12-09) models it and checks it live (its group
-  5), and then rewrites this item.
+The heating season is done: `model-htr-heat-and-sensor-cap` models that heat, and its live check passed on 2026-12-26.
+The charge error after such heat is a separate item, "Warm charge errors: counted against delivered heat".
 - **Evidence for the cooling season.** A heat pump can dump the heat of cooling into the tank with DHW demand off, up
   to its own setpoint. The hourly statistics of the development installation show the DHW energy counter rising
   during cooling in June 2026, and it is not known whether that came in DHW runs. The numbers are in
@@ -148,6 +147,26 @@ Added 2026-12-09 at the user's request.
   follows a change in flow sooner. Decide whether it is a diagnostic sensor.
 - **Also.** Translated name, README entity table, and a recorder check that it does not write a state on every meter
   reading when the flow is unchanged.
+
+## Warm charge errors: counted against delivered heat
+
+Added 2026-12-26 at the user's request, from the live check of `model-htr-heat-and-sensor-cap`. Evidence in
+`private/installation.md`, section "Live check and backtest of model-htr-heat-and-sensor-cap (2026-12-26, tasks 5.2 and
+5.3)". Take it up together with "Share of heat outside runs that reaches the tank" and "Closure error when a shower runs
+into the run start" below: they may share a cause.
+
+- **Problem.** The model reads too warm at the run start: the 12 live closures of 2026-12-12 to 2026-12-24 have a mean
+  absolute error of 2.97 K, a signed mean of +2.21 K and a worst of +7.30 K. This can overstate the hot water left.
+- **First question.** Does the energy counter overstate the heat that reaches the tank, inside runs as well as outside
+  them? Late in two long runs the flow and return temperature rose only 0.77 of what the counted energy gives; other
+  runs show 0.92-1.10. More water being heated than the model assumes would look the same.
+- **Lead, not a result.** A start-up energy of 0.5 kWh with 85 % of the run energy lowered the worst live error to
+  4.43 K, but it was tuned on the same closures. Test it on an export it was not tuned on.
+- **Learned share.** The other-draws hot share went from 0.177 to 0.248 in the same two weeks. Check whether it absorbs
+  part of the bias.
+- **Lower bound, after that.** The tank sensor lags a long draw, so the lower bound can raise T_avg during and after a
+  shower (seen clearly in two showers). Without the bound the signed mean fell from +2.58 to +1.64 K, but removing it
+  lowers T_avg in any case, and two earlier exports gave mixed results. Retest it once the bias is understood.
 
 ## Closure error when a shower runs into the run start
 
