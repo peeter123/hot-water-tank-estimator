@@ -43,6 +43,11 @@ fixed drift rate cannot be learned: it ranges from 0.02 to 0.3 K/h per interval.
 - **The cap is continuous at the tolerance.** Just below `T_ch - tolerance` the cap acts a little, and it reaches
   the full linear-thermocline cap one tolerance lower (`T_ch - 2 * tolerance`). A 0.1 K step in the reading no longer
   moves the estimate by tens of litres.
+- **Heat outside a run does not fill the tank against the sensor** (added 2026-12-26 after the whole-change review).
+  While the sensor reads more than the tolerance below the charged temperature, such heat raises T_avg to T_ch at most,
+  and the litres keep following the sensor. Before, a nearly full tank could read 100 % while the sensor fell.
+- **A reclassified draw does not take the same energy twice** (added 2026-12-26). When the shower detection turns other
+  draws into a shower after a cap step, the extra drop leaves out what the cap step already took for that water.
 - **Quiet windows stay close to a charge.** No quiet window opens more than 12 hours after the last charge, because
   windows that open later gave loss estimates far above the rest (amended 2026-12-10 after task 4.1; the first plan,
   no window after heat outside a run until the next charge, removed no window).

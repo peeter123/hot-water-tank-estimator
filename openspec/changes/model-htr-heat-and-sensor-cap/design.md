@@ -25,7 +25,8 @@ K), q (cap share in the band, 0-1).
 - Keep the HTR energy in the model, so the next closure is not 0.8 K too cold per K of HTR heat.
 - Keep the hot water litres honest while HTR or drift mixes the layer at the sensor.
 - No step of tens of litres for a 0.1 K step in the sensor reading.
-- A loss coefficient learned from windows that HTR mixing did not touch.
+- A loss coefficient learned from windows close enough to a charge that the sensor follows the standing loss
+  (decision 4).
 
 **Non-Goals:**
 - A temperature for the water below the hot layer, or a second zone. L is energy only.
@@ -38,7 +39,8 @@ K), q (cap share in the band, 0-1).
 ### 1. A scalar "heat below the hot layer" L, in kelvin of the whole tank
 
 T_avg keeps meaning the energy (`V * 1.163 * T_avg` Wh above 0 C). L is the part of it that is not hot water at T_ch,
-and the litres use `T_hot = T_avg - L`. Bounds: `0 <= L <= T_avg - T_cold`, and L is 0 when T_avg reaches T_ch.
+and the litres use `T_hot = T_avg - L`. Bounds: `0 <= L <= T_avg - T_cold`. Decision 7 says what happens when T_avg
+reaches T_ch.
 
 How each event treats L (spec: tank-model):
 
@@ -177,6 +179,42 @@ October mean should not rise by more than 0.1 K. The fitted column keeps its Oct
 fitted error is judged again after group 4, because its fit is held by the drifted loss coefficient that group 4
 addresses.
 
+### 7. Heat outside a run does not fill the tank against the sensor
+
+Added 2026-12-26, from the whole-change review (user decision: fix before the archive).
+
+- **Problem.** L was set to 0 whenever T_avg reached T_ch, and T_ch rose with T_avg. On a nearly full tank with little
+  water use, HTR heat reached T_ch while the sensor fell. The tank then read 100 % and every cap step was lost. In a
+  simulated night (3.66 kWh over 12 h, sensor from 49.9 to 45.1 C, T_ch 50 C, 285 L), a start 1.1 to 8 K below T_ch
+  ended at 242 L, against 131 to 133 L with 0.2.0. It also contradicted the cap: T_hot has to stay at or below it.
+- **Rule.** When outside heat would lift T_avg above T_ch and the last sensor reading is below `T_ch - tolerance`, T_avg
+  stops at T_ch, L takes the same rise, and the rest is dropped. Otherwise the heat is hot water, as before: T_ch rises
+  and L is 0. A cap step may leave L above 0 at T_avg = T_ch.
+- **Why drop the rest.** T_avg above T_ch would mean a tank hotter than its hot layer, while the sensor reads colder.
+  The counter overstates this heat by about 18 %, so an overcount is the likely explanation. The plain balance and the
+  closure's heat still count it, so learning does not change.
+- **Why the last reading.** The sensor can drop out for seconds, and one counter step in that time would otherwise clear
+  L for good. The reading is forgotten at a charge and at a manual tank state, so a sensor that stays away does not
+  hold the heat back for longer than one interval.
+- **A tank that was just charged stays full.** The user settled on 2026-12-10 (task 3.6) that a cap step keeps no mixing
+  on a tank at T_ch with no water drawn since. That stays, as long as no heat was counted since the charge. A step that
+  changes nothing records no event, so it does not push others out of the log.
+- **Alternatives considered.** Letting T_ch rise and keeping L: rejected, a rising T_ch raises the cap and the shower
+  litres while the sensor falls. Suspending outside heat while the sensor is below the band: rejected, that is where
+  most HTR heat arrives, and it brings back the 0.8 K per K error of the closure.
+
+### 8. A reclassified draw does not take energy that a cap step already took
+
+Added 2026-12-26, from the same review.
+
+- **Problem.** A draw counted as other gives capacity to a cap step. When the shower detection then reclassified it as
+  mixed, its extra drop came on top. In a simulation 32 L took 6.38 K where hot water at T_ch can carry 4.60 K. In the
+  exports it can have happened three times, by at most 0.6 to 1.6 K each.
+- **Rule.** Each draw keeps what is left of its capacity and what cap steps took from it, for the same 30 minutes. The
+  extra drop first uses what is left, then leaves out at most what was taken, and applies the remainder. Capacity that
+  expired or was lost at a restart was not taken by a cap, so its part is still applied.
+- **Learning.** The plain balance and the interval sums take the whole extra drop, because they have no cap steps.
+
 ## Risks / Trade-offs
 
 - [The counter overstates the HTR heat by about 18 %] → The model ends a little warm after HTR nights (about +2 K
@@ -193,6 +231,9 @@ addresses.
 - [Users without HTR] → Cap steps with no water drawn now keep the energy. In the drift analysis 2 of 20 crossings
   had no water in the hour. Their closures are expected to improve, and the October backtest guards this.
 - [The band delays the full cap] → By about 5 minutes in a shower, while the mixed draw is counted anyway.
+
+- [Outside heat dropped at T_ch may have been real] → Only while the sensor reads more than the tolerance below T_ch,
+  and the next charge resets the state. The backtests of group 6 show how often it happens.
 
 ## Migration Plan
 

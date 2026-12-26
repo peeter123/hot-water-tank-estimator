@@ -21,8 +21,8 @@ kWh (`L * 1.163 * V / 1000`).
 
 ### Requirement: The temperatures stay within physical bounds
 After every update, the model SHALL keep `T_cold <= T_avg <= T_ch <= T_max`, where T_max is the configured maximum
-tank temperature, and `0 <= L <= T_avg - T_cold`. When T_avg reaches T_ch, L SHALL be 0, because a tank whose average
-is at the charged temperature holds no water below it.
+tank temperature, and `0 <= L <= T_avg - T_cold`. L MAY stay above 0 while T_avg equals T_ch: the counted heat then
+says that the tank is full, but the tank sensor has not shown it as hot water.
 
 #### Scenario: Draws on an empty tank
 - **WHEN** T_cold is 14 C, T_avg 14.2 C, and a draw would lower it by 1 K
@@ -36,9 +36,16 @@ is at the charged temperature holds no water below it.
 While the option "Count heat outside heating runs" is on (default off), each energy counter increase of dE kWh while
 no heating run is active, and more than 10 minutes after the last run ended, SHALL raise T_avg by
 `dE * 1000 / (1.163 * V)` kelvin, with no start-up energy and no charge. The same rise SHALL be added to L, so the
-heat counts as energy but not as hot water. When T_avg then exceeds T_ch, T_ch SHALL rise to T_avg and L SHALL be 0.
-Without an energy counter, heat power above the power threshold SHALL count the same way, integrated over time. While
-the option is off, such heat SHALL be dropped.
+heat counts as energy but not as hot water. When T_avg would then exceed T_ch:
+- while the last tank sensor reading since the last charge or manual tank state is below `T_ch - tolerance`, T_avg
+  SHALL stop at T_ch, L SHALL rise by the same amount as T_avg, T_ch SHALL NOT change, and the rest of the heat SHALL
+  be dropped, because the sensor shows that the tank is not at T_ch. An unavailable sensor SHALL count with its last
+  reading;
+- otherwise, or with no such reading, T_ch SHALL rise to T_avg and L SHALL be 0.
+
+The plain balance and the heat of the closure SHALL count the whole increase in both cases. Without an energy
+counter, heat power above the power threshold SHALL count the same way, integrated over time. While the option is
+off, such heat SHALL be dropped.
 
 #### Scenario: Heat of cooling with the DHW demand off
 - **WHEN** the option is on, a heating-active binary sensor is off, a 285 L tank holds T_avg 45.0 C, T_ch 55.0 C and
@@ -54,7 +61,17 @@ the option is off, such heat SHALL be dropped.
 #### Scenario: Heat outside a run reaches the charged temperature
 - **WHEN** the option is on, no run is active, T_avg is 54.0 C, T_ch 55.0 C and L 0 K on a 285 L tank, and the
   counter rises by 1.0 kWh
-- **THEN** T_avg and T_ch are both 54.0 + 3.02 = 57.0 C and L is 0 K
+- **THEN** T_avg and T_ch are both 54.0 + 3.02 = 57.0 C and L is 0 K, with no tank sensor reading or one of at least
+  `T_ch - tolerance`
+
+#### Scenario: Heat outside a run reaches the charged temperature while the sensor reads lower
+- **WHEN** the option is on, no run is active, the tolerance is 1.5 K, the tank sensor reads 50.0 C, T_avg is 54.0 C,
+  T_ch 55.0 C and L 14.0 K on a 285 L tank, and the counter rises by 1.0 kWh
+- **THEN** T_avg is 55.0 C, T_ch stays 55.0 C, L is 15.0 K, T_hot stays 40.0 C, and 2.02 K of the 3.02 K is dropped
+
+#### Scenario: Sensor drops out while it reads lower
+- **WHEN** the same holds, but the tank sensor became unavailable after its reading of 50.0 C
+- **THEN** the result is the same
 
 #### Scenario: Counter lag after a run
 - **WHEN** a run of at least 15 minutes ended 4 minutes ago and the counter rises by 0.2 kWh
@@ -193,6 +210,15 @@ and the rest `x - D` SHALL be added to L. D is the sum over the water drawn in t
 `dV * (T_ch - T_cold) / V` less the drop the model already applied for that water, less what earlier cap steps took
 from it, at least 0. The sensor-bound event SHALL record both parts.
 
+On a tank with T_avg at T_ch and L 0 K, and with no heat counted since the last charge or manual tank state, a cap step
+SHALL change nothing: a charge has just set the whole tank to T_ch, and the cap applies from the next draw or heat on.
+A cap step that changes nothing SHALL NOT record an event.
+
+When draws are reclassified as mixed, the extra drop of T_avg SHALL leave out what cap steps already took for the water
+drawn in the 30 minutes before: it SHALL first use the capacity that is left, then leave out at most what cap steps
+took, and apply what remains. So the model never takes more from that water than hot water at T_ch could carry. The
+plain balance SHALL take the whole extra drop.
+
 #### Scenario: Sensor falls with no water drawn
 - **WHEN** a 285 L tank holds T_ch 57 C, T_avg 41 C and L 0 K, T_cold is 14 C, no water was drawn in the 30 minutes
   before, and the thermocline cap is 39.1 C
@@ -206,6 +232,26 @@ from it, at least 0. The sensor-bound event SHALL record both parts.
 #### Scenario: Capacity used by an earlier step
 - **WHEN** after that step the sensor falls further and the cap lowers T_hot by another 1 K with no new water drawn
 - **THEN** T_avg stays 39.6 C and L becomes 1.5 K, because the 12 L were fully used
+
+#### Scenario: Sensor falls after heat outside a run filled the tank
+- **WHEN** heating is off, h is 0.5, w 0.35, the margin 2 K, the tolerance 1.5 K, T_cold is 14 C, T_avg and T_ch are
+  57 C and L 0 K, heat outside a run was counted since the last charge, no water was drawn, and the sensor reads 40 C
+- **THEN** T_avg stays 57 C and L becomes 17.9 K, so T_hot is the cap of 39.1 C, and the event records 0 K removed and
+  17.9 K mixed
+
+#### Scenario: Sensor falls on a tank that was just charged
+- **WHEN** the same holds, but no heat was counted since the last charge
+- **THEN** T_avg stays 57 C, L stays 0 K and no event is recorded
+
+#### Scenario: Reclassified draw after a cap step took its capacity
+- **WHEN** a 285 L tank holds T_ch 57 C and T_cold is 14 C, 32 L are drawn as other draws at a hot share of 0.2, a cap
+  step takes the whole capacity of 32 * 0.8 * 43 / 285 = 3.86 K, and within the 30 minutes the 32 L are reclassified
+  as mixed at 38 C, an extra drop of 32 * (24 - 0.2 * 43) / 285 = 1.73 K
+- **THEN** T_avg does not drop further: the 32 L have already taken 32 * 43 / 285 = 4.83 K, the most they can carry
+
+#### Scenario: Reclassified draw after a cap step took part of its capacity
+- **WHEN** the same holds, but the cap step took 3.0 K
+- **THEN** T_avg drops by the 0.86 K of capacity that is left, and the other 0.87 K is left out
 
 ### Requirement: A manual tank state clears the heat below the hot layer, a press keeps it
 The action `set_tank_state` SHALL set L to 0, because it states the tank by hand, as a charge does. The "Hot water
