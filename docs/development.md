@@ -84,7 +84,12 @@ core integrations:
 | `astral-sh/setup-uv` | SHA of v10.3.3 | its README's pin |
 | `home-assistant/actions/hassfest`, `hacs/action` | `master`, `main` | documented without release tags |
 | pytest-homeassistant-custom-component | 0.13.375 | `requirements_test.txt`; targets Home Assistant 2026.10.4 |
+| habluetooth | 7.1.2 | `requirements_test.txt`; Home Assistant 2026.10.4 `package_constraints.txt` |
 
+- The test package does not carry Home Assistant's habluetooth pin, so the newest release would be installed;
+  habluetooth 10.0.1 has no `habluetooth.util.recover_adapter`, which the test package's bluetooth fixture patches,
+  and every test fails in its set-up. The pin follows the target Home Assistant version: when the test package is
+  replaced, update it, or remove it if it is no longer needed.
 - `.python-version` (3.14) makes `uv run` pick a Python that Home Assistant supports, not the newest installed one.
 - The ruff `[tool.ruff.lint]` section in `pyproject.toml` is a copy of core's: selected and ignored rules, banned
   APIs, isort settings, mccabe complexity 25 and the Google docstring convention. Only paths are adapted:
