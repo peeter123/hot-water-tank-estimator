@@ -181,9 +181,9 @@ addresses.
 
 - [The counter overstates the HTR heat by about 18 %] → The model ends a little warm after HTR nights (about +2 K
   after the 3.66 kWh night), against -6.6 K now. Learning that share is a non-goal and a possible follow-up.
-- [The litres drop during an HTR night, as the sensor falls] → That is the hot water above the sensor shrinking. The
+- [The litres drop while HTR runs, as the sensor falls] → That is the hot water above the sensor shrinking. The
   lower bound returns the heat from L if the sensor recovers, and the next charge resets it. The live check watches
-  one HTR night.
+  one interval with HTR heat.
 - [A real undetected loss of energy with no water metered, such as a leak past the meter] → It is counted as mixing.
   A leak is outside what the model can see in any case.
 - [Fewer loss estimates] → The 12-hour rule removes about a third of the windows. k keeps the mean of the stored
@@ -198,8 +198,8 @@ addresses.
 
 1. Deploy with the config workspace's deploy script and restart Home Assistant (user authorization). The stored
    state loads with L = 0. The next HTR heat fills it.
-2. Verify with the diagnostics right after the restart, then over the next HTR night and the closures of the
-   following days (group 5).
+2. Verify with the diagnostics right after the restart, then over the next interval with HTR heat and the closures
+   of the following days (group 5).
 3. Rollback: deploy the 0.2.0 release and restart. 0.2.0 ignores the new state field, and L's energy stays in T_avg,
    which is what 0.2.0 does anyway. One small gap: heat outside a run no longer enters the uncredited heat, so until
    the next charge 0.2.0 may count up to L twice when the sensor reads above T_ch.

@@ -80,9 +80,9 @@ None.
   sensor confirms it.
 - **Live Home Assistant changes** (each needs the user's explicit authorization):
   - Deploy the integration with the config workspace's deploy script, and restart Home Assistant. Verified by the
-    diagnostics (the integration loads and the state carries the new field), then over the next HTR night (the heat
-    below the hot layer grows, the tank water litres do not rise with it, and the cap steps log mixing). Rolled back
-    by deploying the 0.2.0 release with the same script, and restarting.
+    diagnostics (the integration loads and the state carries the new field), then over the next interval with HTR
+    heat, day or night (the heat below the hot layer grows, the tank water litres do not rise with it, and the cap
+    steps log mixing). Rolled back by deploying the 0.2.0 release with the same script, and restarting.
   - No config entry, option, dashboard or automation changes. The live entry already has "Count heat outside
     heating runs" on.
 

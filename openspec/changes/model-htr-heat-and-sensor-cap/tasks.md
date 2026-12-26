@@ -141,9 +141,9 @@ Applies to every group:
 - [ ] 5.1 With the user's explicit authorization: deploy with the config workspace's `scripts/deploy.ps1` and
   restart Home Assistant. Verify through the diagnostics that the entry loads, the state has `heat_below_hot_layer`,
   and the log has no errors from the integration. Record in `private/installation.md` (dated).
-- [ ] 5.2 After the next night with heat outside a run (reading only): check in the diagnostics and the history that
-  L grew by that heat, the tank water litres did not rise with it, and the cap steps record mixing. Record the numbers
-  in `private/installation.md`. Verify: the record names the night and the numbers.
+- [ ] 5.2 After the next interval with heat outside a run, day or night (reading only): check in the diagnostics and
+  the history that L grew by that heat, the tank water litres did not rise with it, and the cap steps record mixing.
+  Record the numbers in `private/installation.md`. Verify: the record names the interval and the numbers.
 - [ ] 5.3 After at least 3 closures: compare their charge errors (diagnostics) with the group 1 baseline. Record in
   `private/installation.md`, and in `docs/model.md` any new learning, without installation-specific IDs. Verify: the
   record exists, and `python scripts/lint.py` passes.
