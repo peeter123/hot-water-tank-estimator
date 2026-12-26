@@ -160,7 +160,7 @@ Applies to every group:
 Added 2026-12-26 (user decision: fix before the archive). An Opus subagent implements this group, because it changes the
 model's update logic.
 
-- [ ] 6.1 Outside heat at the charged temperature (design decision 7) in `model.py`: stop T_avg at T_ch while the last
+- [x] 6.1 Outside heat at the charged temperature (design decision 7) in `model.py`: stop T_avg at T_ch while the last
   sensor reading is below `T_ch - tolerance`, keep L there, and let cap steps mix at T_avg = T_ch once heat was counted
   since the last charge. The heat event records `dropped`. No event for a cap step that changes nothing. Verify: tests
   for the scenarios "Heat outside a run reaches the charged temperature" (with and without a sensor), "... while the
@@ -168,14 +168,14 @@ model's update logic.
   and "Sensor falls on a tank that was just charged"; a store round trip with L above 0 at T_avg = T_ch; and a replay of
   the design's simulated night, from 1.1, 5, 8 and 12 K below T_ch, that never shows a full tank once the sensor is
   `2 * tolerance` below T_ch.
-- [ ] 6.2 Reclassified draws after a cap step (design decision 8) in `model.py`. Verify: tests for both "Reclassified
+- [x] 6.2 Reclassified draws after a cap step (design decision 8) in `model.py`. Verify: tests for both "Reclassified
   draw ..." scenarios, and one where the capacity expired and the whole extra drop applies.
-- [ ] 6.3 Docs and text: `docs/model.md` (heat input, the sensor as a measurement, reclassified draws, and "The charge
+- [x] 6.3 Docs and text: `docs/model.md` (heat input, the sensor as a measurement, reclassified draws, and "The charge
   closure", where the caps limit the hot water and not T_avg, so an overcount stays until the next charge); the
   `outside_heat` description in `strings.json` and `translations/en.json` names heat recovery while the heat pump heats
   the house, as the README does; the README where it describes this behaviour; and the cooling-season check in
   `openspec/backlog.md` also covers L and its move to the hot layer. Verify: `python scripts/lint.py` passes.
-- [ ] 6.4 Backtest the exports of 2026-10-01, 2026-11-25 and 2026-12-12 at the code before and after this group, with
+- [x] 6.4 Backtest the exports of 2026-10-01, 2026-11-25 and 2026-12-12 at the code before and after this group, with
   the live parameters. Record in `private/installation.md` (dated) the errors and the events with dropped heat or a
   reclassification after a cap step. Verify: the outputs exist, and no mean absolute error rises by more than 0.1 K.
 

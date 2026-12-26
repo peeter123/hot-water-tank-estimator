@@ -141,7 +141,7 @@ entry and keeps the model state (the tank average, the charged temperature and t
 | Draws, losses and heat | Session gap | 60 s | Draws closer than this belong to one session. |
 | Draws, losses and heat | Maximum draw per reading | 100 L | A larger rise of the meter in one reading is ignored. |
 | Draws, losses and heat | Power threshold | 100 W | Heat power above this counts as heating. |
-| Draws, losses and heat | Count heat outside heating runs | off | Counts heat that reaches the tank outside the runs of the heating-active binary sensor: the heat of cooling that a heat pump dumps into it, and heat recovery while the heat pump heats the house. The heat counts as energy (the tank average and the next charge error), not as hot water, until the tank sensor or the next charge shows it, or the heat itself lifts the tank average to the charged temperature, so the litres do not rise at once. Turn it on only when the energy counter or power sensor measures nothing but heat into the tank. Off drops that heat, as a counter that also measures space heating needs. The power in the 10 minutes after a run end is the run's own late tail and counts either way. |
+| Draws, losses and heat | Count heat outside heating runs | off | Counts heat that reaches the tank outside the runs of the heating-active binary sensor: the heat of cooling that a heat pump dumps into it, and heat recovery while the heat pump heats the house. The heat counts as energy (the tank average and the next charge error), not as hot water, until the tank sensor or the next charge shows it, or the heat itself lifts the tank average past the charged temperature, which then rises with it and turns as much of the heat below into hot water, so the litres do not rise at once. While the tank sensor reads more than the sensor tolerance below the charged temperature, such heat does not fill the tank: the tank average stops at the charged temperature and the litres follow the sensor. Turn it on only when the energy counter or power sensor measures nothing but heat into the tank. Off drops that heat, as a counter that also measures space heating needs. The power in the 10 minutes after a run end is the run's own late tail and counts either way. |
 | Learning | Locked parameters | none | Parameters that keep their value from these options and are never learned. The shower flow is one of them: it keeps the value set with the Shower flow number, or, when you lock it here or turn on the Shower flow locked switch, the flow in use at that moment. Both are the same lock. |
 | Learning | Days of history for the setup fit | 30 days | History replayed at setup and by the recalibrate action, 1-30. |
 
@@ -156,7 +156,7 @@ Each tank has one device with these entities. All names are translated.
 | Charge level | % | The usable tank compared with the last charge. |
 | Shower time remaining | min | Shower water divided by the shower flow. During a shower it uses that shower's own flow. Attributes: `flow` (L/min), `flow_basis` (`current_shower` or `median`), and `minutes_low` and `minutes_high` (the minutes at the highest and the lowest flow of the last showers). |
 | Charged temperature | C | The temperature of the hot layer. |
-| Tank average temperature | C | The estimated average temperature of the tank, which is its energy. Attribute: `heat_below_hot_layer` (kWh), the part of that energy that is heat low in the tank and not hot water yet, which fills with heat outside heating runs (when that option is on) and with the mixing of the thermocline that the tank sensor shows while no water is drawn, and counts as hot water once the tank sensor or the next charge shows it, or when the heat itself lifts the tank average to the charged temperature. The diagnostics show the same value in K of the whole tank. |
+| Tank average temperature | C | The estimated average temperature of the tank, which is its energy. Attribute: `heat_below_hot_layer` (kWh), the part of that energy that is heat low in the tank and not hot water yet, which fills with heat outside heating runs (when that option is on) and with the mixing of the thermocline that the tank sensor shows while no water is drawn, and counts as hot water once the tank sensor or the next charge shows it, or, bit by bit, when the heat itself lifts the tank average past the charged temperature while the tank sensor does not read more than the sensor tolerance below it. The diagnostics show the same value in K of the whole tank. |
 | Cold water temperature | C | The cold water temperature in use: the sensor, or the seasonal curve. |
 | Heat loss | W | The standing heat loss of the tank: the loss coefficient times the tank's heat capacity times the excess of the tank average over the ambient temperature in use. 0 W at or below the ambient temperature. |
 | Shower detected | | On while a shower or bath is in progress: from a humidity rise (or a draw in a still humid bathroom or while no humidity sensor reports, or a long draw without humidity sensor) until the shower end time (5 min) after the water stops. It is off while the bathroom only still counts as humid. Unavailable when there are no humidity sensors and the long draw rule is off. |
@@ -186,15 +186,17 @@ A tank heated by a heater that circulates the whole tank is supported, and so is
 element high up in the tank, or a second heat source such as an electric element next to the heater, is not
 supported yet: the estimate then does not know that the heat goes into the upper part only.
 
-The energy counter and the heat power sensor measure the heat for heating the tank. If they also count other heat
-(a heat pump's total counter), leave the option "Count heat outside heating runs" off (the default), which drops the
-heat outside the heating-active binary sensor's runs. Heat that reaches the tank outside a domestic hot water run,
-for example a heat pump that dumps the heat of cooling into the tank, is counted when you turn that option on, and
-needs a heating-active binary sensor and an energy counter (or a heat power sensor): with the binary sensor off, the
-counter increases (or the power above the power threshold, beyond the 10 minutes after a run end that belong to the
-run) raise the tank average without a charge, and fill the heat below the hot layer: the energy is in the tank, but
-the litres rise only when the tank sensor reads that the heat is hot water, or at the next charge. With
-counter-only or power-only detection that heat counts as a run, and a run of 15 minutes or more charges the tank.
+The energy counter and the heat power sensor measure the heat for heating the tank. If they also count other heat (a
+heat pump's total counter), leave the option "Count heat outside heating runs" off (the default), which drops the heat
+outside the heating-active binary sensor's runs. Heat that reaches the tank outside a domestic hot water run, for
+example the heat of cooling that a heat pump dumps into the tank or heat recovery while it heats the house, is counted
+when you turn that option on, and needs a heating-active binary sensor and an energy counter (or a heat power sensor):
+with the binary sensor off, the counter increases (or the power above the power threshold, beyond the 10 minutes after
+a run end that belong to the run) raise the tank average without a charge, and fill the heat below the hot layer: the
+energy is in the tank, but the litres rise only when the tank sensor reads that the heat is hot water, at the next
+charge, or gradually when the heat lifts the tank average past the charged temperature and the tank sensor does not
+read more than the sensor tolerance below that. With counter-only or power-only detection that heat counts as a run,
+and a run of 15 minutes or more charges the tank.
 
 ## Actions
 
@@ -294,14 +296,15 @@ unloaded or deleted. The diagnostics list the open issues.
 
 ## How the estimate updates
 
-Nothing is polled. Every state change of a source (water meter, tank sensor, heat input, humidity, cold water,
-ambient) goes to the model at once, and a 5-minute timer lets the standing loss and the cold layer move when
-nothing changes. A shower in progress also has a timer set for its end, so the shower detected binary sensor
-turns off on time even when no source changes. The model also wakes just after a draw session ends while Draw
-counts as shower shows a time, so that countdown clears on time. The entities update after each of those. Heat outside
-heating runs raises the tank average at once, but the litres rise only when the tank sensor or the next charge shows
-that heat as hot water, or when the heat lifts the tank average to the charged temperature. The model state and the
-calibration are stored per entry every minute or so and at shutdown, so a restart continues where it stopped.
+Nothing is polled. Every state change of a source (water meter, tank sensor, heat input, humidity, cold water, ambient)
+goes to the model at once, and a 5-minute timer lets the standing loss and the cold layer move when nothing changes. A
+shower in progress also has a timer set for its end, so the shower detected binary sensor turns off on time even when
+no source changes. The model also wakes just after a draw session ends while Draw counts as shower shows a time, so
+that countdown clears on time. The entities update after each of those. Heat outside heating runs raises the tank
+average at once, but the litres rise only when the tank sensor or the next charge shows that heat as hot water, or
+gradually when the heat lifts the tank average past the charged temperature and the tank sensor does not contradict it.
+The model state and the calibration are stored per entry every minute or so and at shutdown, so a restart continues
+where it stopped.
 
 The timer also reads the time each humidity sensor last reported, which moves even when the value does not change.
 A sensor that has not reported for the Humidity silence time (2 h) counts as silent, like an unavailable one. While
@@ -467,7 +470,7 @@ touched. To remove the integration completely, then remove it in HACS (or delete
 - With only an energy counter to detect heating, the length of a run is counted from its first to its last counter
   increase, so it is short by up to one counter step. A counter that reports every 10 minutes needs a real run of
   about 25 minutes to charge the tank.
-- Heat outside domestic hot water runs (for example a heat pump dumping the heat of cooling into the tank) is
+- Heat outside domestic hot water runs (the heat of cooling, or heat recovery while the heat pump heats the house) is
   counted only with the option "Count heat outside heating runs" on (off by default) and a heating-active binary
   sensor. With counter-only or power-only detection it counts as a run,
   and a run of 15 minutes or more charges the tank to the flow and return (or tank sensor) temperature.

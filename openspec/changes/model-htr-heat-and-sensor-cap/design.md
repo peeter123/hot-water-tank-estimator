@@ -188,17 +188,33 @@ Added 2026-12-26, from the whole-change review (user decision: fix before the ar
   simulated night (3.66 kWh over 12 h, sensor from 49.9 to 45.1 C, T_ch 50 C, 285 L), a start 1.1 to 8 K below T_ch
   ended at 242 L, against 131 to 133 L with 0.2.0. It also contradicted the cap: T_hot has to stay at or below it.
 - **Rule.** When outside heat would lift T_avg above T_ch and the last sensor reading is below `T_ch - tolerance`, T_avg
-  stops at T_ch, L takes the same rise, and the rest is dropped. Otherwise the heat is hot water, as before: T_ch rises
-  and L is 0. A cap step may leave L above 0 at T_avg = T_ch.
+  stops at T_ch, L takes the same rise, and the rest is dropped. Otherwise T_ch rises with T_avg, and the heat beyond
+  the old T_ch also moves L into the hot layer, K for K. A cap step may leave L above 0 at T_avg = T_ch.
+- **Why K for K.** Clearing L at once made the litres jump by about 100 L when the sensor crossed the edge of the
+  tolerance by 0.1 K and the counter rose by 0.01 kWh (group 6 review). Now a small step of heat moves a small amount.
 - **Why drop the rest.** T_avg above T_ch would mean a tank hotter than its hot layer, while the sensor reads colder.
   The counter overstates this heat by about 18 %, so an overcount is the likely explanation. The plain balance and the
   closure's heat still count it, so learning does not change.
 - **Why the last reading.** The sensor can drop out for seconds, and one counter step in that time would otherwise clear
-  L for good. The reading is forgotten at a charge and at a manual tank state, so a sensor that stays away does not
-  hold the heat back for longer than one interval.
+  L for good. The reading of an unavailable sensor is forgotten at the end of a run of at least 15 minutes and at a
+  manual tank state, so a sensor that stays away does not hold the heat back for longer than one interval. The "Hot
+  water ran out" press and its undo keep it, as they keep L.
 - **A tank that was just charged stays full.** The user settled on 2026-12-10 (task 3.6) that a cap step keeps no mixing
-  on a tank at T_ch with no water drawn since. That stays, as long as no heat was counted since the charge. A step that
-  changes nothing records no event, so it does not push others out of the log.
+  on a tank at T_ch with no water drawn since. That stays, as long as no heat outside a run was counted and no
+  short run ended since the charge, and no drawn water has capacity left (with a hot share of 0, a draw can leave T_avg
+  at T_ch). A step that changes nothing records no event, so it does not push others out of the log. The first draw,
+  heat outside a run or short run (even one with little heat) after the charge lets the cap act in full: with a sensor
+  far below T_ch the litres then drop in one step, as with a draw before.
+- **Storage.** The last reading is stored as `last_tank_reading`, so a restart while the sensor is unavailable keeps it.
+  A store without the key uses the stored sensor reading, and 0.2.0 ignores it.
+- **L can last on a tank that is full, accepted.** When the sensor stays at the old T_ch while heat keeps coming, T_ch
+  stops one tolerance above the reading, and further heat is dropped. From L 15 K at 55 C the tank then reads 72 % after
+  8 kWh. The sensor shows only that the water above it is hot, so the model stays on the low side until the next charge.
+  When the sensor rises with T_ch, about 5 kWh brings the same tank to 96 %.
+- **Known gap, accepted.** A press resets the count of heat outside a run. If its undo brings T_avg back to T_ch with L
+  at 0, caps do nothing until the next draw or heat. It needs a press and an undo on a tank that such heat had filled.
+  A run of at least 15 minutes that ends without a charged temperature resets the count too. That needs the tank sensor
+  and the flow and return readings to be unavailable at the run end.
 - **Alternatives considered.** Letting T_ch rise and keeping L: rejected, a rising T_ch raises the cap and the shower
   litres while the sensor falls. Suspending outside heat while the sensor is below the band: rejected, that is where
   most HTR heat arrives, and it brings back the 0.8 K per K error of the closure.
@@ -208,8 +224,8 @@ Added 2026-12-26, from the whole-change review (user decision: fix before the ar
 Added 2026-12-26, from the same review.
 
 - **Problem.** A draw counted as other gives capacity to a cap step. When the shower detection then reclassified it as
-  mixed, its extra drop came on top. In a simulation 32 L took 6.38 K where hot water at T_ch can carry 4.60 K. In the
-  exports it can have happened three times, by at most 0.6 to 1.6 K each.
+  mixed, its extra drop came on top. In a simulation 32 L took 6.38 K where hot water at T_ch can carry 4.60 K. The
+  exports have no such case: twice a cap step came before a reclassification, and enough capacity was left.
 - **Rule.** Each draw keeps what is left of its capacity and what cap steps took from it, for the same 30 minutes. The
   extra drop first uses what is left, then leaves out at most what was taken, and applies the remainder. Capacity that
   expired or was lost at a restart was not taken by a cap, so its part is still applied.

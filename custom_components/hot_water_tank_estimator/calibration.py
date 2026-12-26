@@ -235,8 +235,8 @@ class Closure:
         reason: Why the closure is excluded (or a sensor start is not a closure).
         error: The charge error in K: the model's tank average at the run start minus the true
             one. None when there is no charged temperature.
-        heat: Sum of the T_avg rises of heat outside a heating run over the interval, in K. A
-            stored closure without it reads as 0.
+        heat: Heat outside a heating run over the interval, in K of T_avg, also the part that
+            the tank sensor kept out of T_avg. A stored closure without it reads as 0.
     """
 
     run_start: datetime | None

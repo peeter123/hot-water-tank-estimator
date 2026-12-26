@@ -197,7 +197,7 @@
           "session_gap": "Draws less than this far apart belong to one session.",
           "max_draw": "A rise of the water meter above this in one reading is ignored as a meter catching up.",
           "power_threshold": "The heat power above which the heater counts as heating the tank.",
-          "outside_heat": "Count heat that reaches the tank outside heating runs, for example a heat pump dumping the heat of cooling into it. Needs a heating-active binary sensor, and a counter or power sensor that measures only heat into the tank. Leave off if it also measures space heating."
+          "outside_heat": "Count heat that reaches the tank outside heating runs, for example the heat of cooling that a heat pump dumps into it, or heat recovery while the heat pump heats the house. It counts as energy, not as hot water, until the tank sensor or the next charge shows it. Needs a heating-active binary sensor, and a counter or power sensor that measures only heat into the tank. Leave off if it also measures space heating."
         }
       },
       "learning": {

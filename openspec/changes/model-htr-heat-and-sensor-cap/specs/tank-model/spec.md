@@ -40,8 +40,9 @@ heat counts as energy but not as hot water. When T_avg would then exceed T_ch:
 - while the last tank sensor reading since the last charge or manual tank state is below `T_ch - tolerance`, T_avg
   SHALL stop at T_ch, L SHALL rise by the same amount as T_avg, T_ch SHALL NOT change, and the rest of the heat SHALL
   be dropped, because the sensor shows that the tank is not at T_ch. An unavailable sensor SHALL count with its last
-  reading;
-- otherwise, or with no such reading, T_ch SHALL rise to T_avg and L SHALL be 0.
+  reading, and a reading still in force at the charge or manual tank state counts as well;
+- otherwise, or with no such reading, T_ch SHALL rise to T_avg. Only the part of the rise up to the old T_ch SHALL be
+  added to L, and the part beyond it SHALL move as many kelvin of L into the hot layer, down to L 0.
 
 The plain balance and the heat of the closure SHALL count the whole increase in both cases. Without an energy
 counter, heat power above the power threshold SHALL count the same way, integrated over time. While the option is
@@ -62,7 +63,13 @@ off, such heat SHALL be dropped.
 - **WHEN** the option is on, no run is active, T_avg is 54.0 C, T_ch 55.0 C and L 0 K on a 285 L tank, and the
   counter rises by 1.0 kWh
 - **THEN** T_avg and T_ch are both 54.0 + 3.02 = 57.0 C and L is 0 K, with no tank sensor reading or one of at least
-  `T_ch - tolerance`
+  `T_ch - tolerance`: 1.0 K fills the tank up to T_ch and goes to L, and the 2.02 K beyond it moves that 1.0 K into the
+  hot layer
+
+#### Scenario: Small heat step on a full tank with heat below the hot layer
+- **WHEN** the option is on, no run is active, the tolerance is 1.5 K, the tank sensor reads 53.5 C, T_avg and T_ch
+  are 55.0 C and L 15.0 K on a 285 L tank, and the counter rises by 0.01 kWh
+- **THEN** T_avg and T_ch are 55.03 C and L is 14.97 K, so the litres do not jump to a full tank
 
 #### Scenario: Heat outside a run reaches the charged temperature while the sensor reads lower
 - **WHEN** the option is on, no run is active, the tolerance is 1.5 K, the tank sensor reads 50.0 C, T_avg is 54.0 C,
@@ -210,8 +217,9 @@ and the rest `x - D` SHALL be added to L. D is the sum over the water drawn in t
 `dV * (T_ch - T_cold) / V` less the drop the model already applied for that water, less what earlier cap steps took
 from it, at least 0. The sensor-bound event SHALL record both parts.
 
-On a tank with T_avg at T_ch and L 0 K, and with no heat counted since the last charge or manual tank state, a cap step
-SHALL change nothing: a charge has just set the whole tank to T_ch, and the cap applies from the next draw or heat on.
+On a tank with T_avg at T_ch and L 0 K, with no capacity D left, and with no heat outside a run and no short run since
+the last charge or manual tank state, a cap step SHALL change nothing: a charge has just set the whole tank to T_ch, and
+the cap applies from the next draw, heat outside a run or short run on.
 A cap step that changes nothing SHALL NOT record an event.
 
 When draws are reclassified as mixed, the extra drop of T_avg SHALL leave out what cap steps already took for the water
@@ -240,8 +248,13 @@ plain balance SHALL take the whole extra drop.
   17.9 K mixed
 
 #### Scenario: Sensor falls on a tank that was just charged
-- **WHEN** the same holds, but no heat was counted since the last charge
+- **WHEN** the same holds, but no heat outside a run was counted and no short run ended since the last charge
 - **THEN** T_avg stays 57 C, L stays 0 K and no event is recorded
+
+#### Scenario: Short runs fill the tank while the sensor reads lower
+- **WHEN** the tank sensor reads well below `T_ch - 2 * tolerance`, and short runs lift T_avg to T_ch after the last
+  charge
+- **THEN** the next sensor update lowers T_hot to the cap, and the tank does not stay at 100 %
 
 #### Scenario: Reclassified draw after a cap step took its capacity
 - **WHEN** a 285 L tank holds T_ch 57 C and T_cold is 14 C, 32 L are drawn as other draws at a hot share of 0.2, a cap

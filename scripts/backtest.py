@@ -331,7 +331,7 @@ def report(result: BacktestResult, pure: types.SimpleNamespace) -> str:
         "Charge errors in K (model T_avg at the run start minus the true one)",
     ]
     lines.append(
-        "heat K: T_avg rise of the heat outside runs of the interval; caps: cap steps of the "
+        "heat K: the heat outside runs of the interval, in K of T_avg; caps: cap steps of the "
         "tank sensor in it, with the K removed from T_avg and the K mixed into L (options as given)"
     )
     lines.append(

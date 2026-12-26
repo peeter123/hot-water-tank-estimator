@@ -39,9 +39,12 @@ The charge error after such heat is a separate item, "Warm charge errors: counte
   installation now derives the DHW heat power during cooling from the full condensing power. Check that its counter
   matches the heat that reaches the tank (about 1.3 kW in June 2026), since the model trusts the counter.
 - **Check in the cooling season.** With a separate heating detector, check that heat outside a run raises T_avg by
-  `E * 1000 / (1.163 * V)` K (E in kWh, V in litres) and that the closures that contain it stay within the usual
-  charge error. A backtest of that time needs the option on (`scripts/backtest.py --options` with `outside_heat`),
-  as the live entry has it. Record the result in `private/installation.md`.
+  `E * 1000 / (1.163 * V)` K (E in kWh, V in litres) and L, the heat below the hot layer (`heat_below_hot_layer`), by
+  the same amount, up to T_avg = T_ch while the tank sensor reads more than the tolerance below T_ch. Check that L
+  moves to the hot layer, and the litres rise, once the sensor shows the heat as hot water: cooling heat for hours may
+  warm the tank above the coil to T_ch. Check also that the closures that contain it stay within the usual charge
+  error. A backtest of that time needs the option on (`scripts/backtest.py --options` with `outside_heat`), as the live
+  entry has it. Record the result in `private/installation.md`.
 
 ## add-second-heat-source
 
