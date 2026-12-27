@@ -201,3 +201,35 @@ Added 2026-12-10 at the user's request, as the follow-up of `model-htr-heat-and-
 - **Direction.** A configured or learned share for the heat outside runs, learned from the closures after HTR
   intervals once enough exist. Weigh the few HTR nights against the risk of fitting noise.
 - **Check.** Backtest closures after HTR move towards 0 without a rise in October.
+
+## Sensor height and the unusable water at the bottom
+
+Added 2026-12-26 at the user's request, from the design of `add-tank-card` (decision 1).
+
+- **Problem.** The litres leave out the unusable share `1 - u` (`V * (u - f)`), part of which is the cold water below a
+  low coil. The sensor rules compare the sensor height `h` with `f` as if a charged tank were hot down to the bottom. If
+  the unusable water is all at the bottom, the cold layer reaches the sensor at `f = h - (1 - u)` and not at `f = h`:
+  43 L earlier on a 285 L tank with `u` 0.85.
+- **First question.** How much of the unusable share is cold water at the bottom, and how much is lukewarm water that
+  reaches the outlet at the end of a draw? Compare the tank water drawn from a charge until the sensor has fallen
+  halfway between `t_ch` and `t_cold` with `h * V` and with `(h - (1 - u)) * V`, over the long showers in the history.
+- **Take along.** The sensor height, the thermocline width and the start-up energy may have absorbed part of the
+  difference. It may also be a lead for "Warm charge errors: counted against delivered heat".
+- **If the rules change.** The card's drawing then follows the sensor better by itself. Update `docs/model.md` and
+  design decision 1 of the card in its docs section.
+
+## Lukewarm water that is warm enough to shower
+
+Added 2026-12-26 at the user's request, from the design of `add-tank-card` (decision 1).
+
+- **Problem.** Heat outside heating runs warms the water below the hot layer. The model keeps that heat apart (`L`), and
+  the litres and minutes leave it out until the sensor or a charge shows it as hot water. Mixed evenly over the water
+  above the coil, 11 K of such heat on a 285 L tank with `f` 0.40 gives a zone of about 45 C: warm enough for a shower
+  at 38 C, but not counted. A tank that has mixed to one temperature below `t_ch` is still described as a small hot
+  layer. Both err towards showing less.
+- **First question.** Does it happen? Look in the history for showers after nights with much heat outside runs, and
+  compare the shower water drawn with the estimate at the start.
+- **Direction.** Count the water of a zone above the shower mix temperature, with its own share of cold water in the
+  mix. The model gives `L` no temperature, because one sensor cannot check a second zone, so this needs evidence first.
+- **Relation.** "Share of heat outside runs that reaches the tank" comes first: an overstated `L` would become
+  overstated litres.
