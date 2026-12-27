@@ -129,6 +129,13 @@ TICK_MINUTES = 5
 SIGNAL_UPDATE = f"{DOMAIN}_update_{{}}"
 DIAGNOSTIC_EVENTS = 100
 
+# The drawing of the tank (read-only figures of the model, design of the card).
+THERMOCLINE_MIN_HALF_WIDTH = 0.05  # fraction: keeps a sharp boundary visible
+HEAT_ZONE_RAMP = 0.10  # fraction: the height over which the mixed zone starts
+PROFILE_POINTS = 81  # temperatures in a profile, at even heights
+# Heat outside a heating run counts as going on for this long after its last step.
+RECOVERY_SECONDS = 900.0
+
 # Persistence.
 STORAGE_VERSION = 1
 STORAGE_SAVE_DELAY = 60  # seconds

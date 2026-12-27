@@ -437,6 +437,103 @@ A reading 0.1 K lower moves the cap by 0.1 / `delta` of the distance from `t_ch`
   6.2-10.0 L/min for single showers). It applies until the first shower is learned (see "Shower flow"). The default
   mix temperature 38 C is a common thermostatic setting.
 
+## Drawing the tank
+
+The tank card draws the layers and the heat use. The model gives both as read-only figures (`TankModel.layers` and
+`TankModel.heat_use`), so the card calculates nothing of its own and the estimate, the events and the stored state do
+not change. The values the card gets are those of the subscription in `websocket.py`.
+
+### Layers
+
+Heights are fractions of the tank from the bottom (0 to 1). `1 - u` of the tank is never drawn hot, such as the water
+below a low coil, so the drawing puts that share at the bottom as cold water and lets the boundary rise from there:
+
+```text
+c       = 1 - u                                        the share that is not usable
+f_d     = min(1, c + f)                                height of the boundary
+a       = min(w / 2, f_d - c + 0.05, f_d, 1 - f_d)     half the thermocline's height, at least 0
+bottom  = f_d - a                                      below it: t_cold
+top     = f_d + a                                      above it: t_ch
+t0(y)   = t_cold + (t_ch - t_cold) * (y - bottom) / (top - bottom)      C, between bottom and top
+```
+
+- The share above the boundary is the hot water remaining: `V * (1 - f_d) = V * (u - f)` litres. The ramp is
+  symmetric around `f_d`, so the thermocline does not change that share. At 0 L the boundary is at the top and the
+  whole tank is cold.
+- `c` follows the usable fraction in use, also when it is learned.
+- Right after a charge the boundary is sharp, because the charge mixes the water above the heater: `a` is 0.05, a
+  chosen value that keeps it visible as a transition, and it grows to `w / 2` as water is drawn. `f_d` and `1 - f_d`
+  keep the ramp inside the tank; with `a = 0` there is a step.
+- The sensor rules compare the sensor's height with `f` without `c`, so the drawn boundary passes the sensor
+  `c * V` litres before the model expects the sensor to fall.
+
+### Heat below the hot layer
+
+`L` is drawn as a mixed zone of one temperature. Heat that comes in slowly at the heater rises until it meets water of
+its own temperature, so it mixes the water between the heater and the thermocline, while the hotter water above stays:
+
+```text
+r(y)    = (y - c + 0.05) / 0.10, limited to 0-1        0 below the heater, 1 above it
+t(y)    = max(t0(y), t_cold + x * r(y))                C
+x       such that the mean over y of t(y) - t0(y) = L  K, at most t_ch - t_cold
+```
+
+- `x` is found by bisection (25 steps, so to less than 0.00001 K), because the mean rises steadily with `x`.
+  The mean is exact, as both profiles are straight lines between their breakpoints, so the drawing holds the energy of
+  `L`. At the limit all water above the heater is at `t_ch`.
+- The mixing is an assumption of the drawing: the model gives this heat no temperature, and the litres leave it out.
+- The profile that is sent has `t(y)` at 81 even heights.
+
+### During a heating run
+
+The heat of the run comes in at the same place, so it is drawn in the mixed zone and not in the hot layer, although
+the model counts it as hot water at once:
+
+```text
+H       = (E_run - S_used) * 1000 / (1.163 * V)              K, the heat of this run that reached the tank
+f_run   = min(1, (t_ch - t_hot + H) / (t_ch - t_cold))       used for f in f_d, at least 0
+L_run   = L + H                                              used for L in the mixed zone
+```
+
+`E_run` is the energy of the run so far and `S_used` the start-up energy taken from it, both in kWh. `H` comes from the
+run's energy and not from the change of `t_hot`, so a shower during the run still takes its water from the hot layer.
+The figures stay those of the outputs, so during a run the drawn hot part is smaller than the hot water remaining. A
+charge at the end of the run makes all water above the heater the hot layer. Without an energy counter or a power
+sensor `H` is 0.
+
+A run can heat past the old charged temperature. `t_ch` then rises with the run, and so does `f_run`, but this does
+not show: at that moment `x` reaches its limit, and all water above the heater is drawn at `t_ch`. From then on the
+drawn water above the heater is all hot, so the hot part is no longer smaller than the hot water remaining. All eight
+runs of a recorded week did this. A draw after it leaves a slightly warmer layer at the top; the energy stays right.
+
+### Heat use since the last charge
+
+From the balance sums since the last charge, with `C = 1.163 * V / 1000` kWh/K:
+
+```text
+showers = C * mixed                                            kWh
+other   = C * share * other                                    kWh
+loss    = C * k * loss                                         kWh, with loss in K*h
+left    = tank litres * 1.163 * (t_ch - t_cold) / 1000         kWh
+```
+
+- `left` is the heat of the hot water that can still be drawn, above cold water. It uses the unrounded litres and
+  reaches 0 together with the hot water remaining. Heat below the hot layer is not in it, and all stored energy is not
+  the measure, because that does not reach 0 when the showers run cold.
+- The sums are the plain energy balance that calibration uses. They leave out the corrections of the sensor bounds, so
+  they do not add up exactly to the fall in stored energy. A newly learned `share` or `k` changes the figures of the
+  whole interval.
+- The sums restart at a charge, at "Hot water ran out" and its undo, and at `set_tank_state`. Their start time is the
+  model's time minus their hours.
+
+### Activity
+
+- Water of a detected shower counts as flowing until its draw session expires. The time is given, not a flag, because
+  the model notices the end of a draw only at its next input or tick.
+- Heat recovery, heat coming into the tank outside a run, lasts until 15 minutes after the last such heat step, or
+  until a run starts. 15 minutes is one step of a 0.1 kWh counter at 0.4 kW. The time comes from the event log, so
+  after a restart it starts at the next step.
+
 ## Cold water temperature
 
 A sensor when configured and available, otherwise a seasonal curve:

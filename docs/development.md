@@ -147,6 +147,18 @@ core integrations:
   - Calibration changes are logged as `calibration` events with the old and new values and the source.
 - Actions (`set_tank_state`, `recalibrate`) are registered in `async_setup` (`services.py`) and resolve their target
   to loaded entries with `async_extract_config_entry_ids`.
+- The tank card's data is the WebSocket command `hot_water_tank_estimator/subscribe_tank` with a `device_id`
+  (`websocket.py`), registered in `async_setup`. It answers with a result, then one message at once and one after each
+  change. The message has no version of its own, because the card ships with the integration.
+  - The maths stays in the model (`TankModel.layers`, `heat_use`, `shower_flow_until`, `last_outside_heat`); the module
+    rounds and sends. A message equal to the last one sent is not sent again.
+  - `status` is `ok`, `waiting` (a model not restored from the store, so a new tank, whose tank sensor has not given
+    a usable reading to the estimator) or `not_loaded`; only `ok` has the other fields. Temperatures are in C, volumes
+    in L and heat in kWh.
+  - A subscription holds the entry ID, not the estimator, and listens to the entry's dispatcher signal and to its
+    state (`async_on_state_change`), so it lives through a reload, a failed setup and the removal of the entry.
+  - A device that is not a tank gives `not_found`. A user without read permission for the tank's "Hot water
+    remaining" entity gets `unauthorized`.
 - The config flow stores everything in the entry options. The sensor height and the thermocline width are
   percentages there, and fractions in the model.
 - All user-facing text lives in `strings.json` and `translations/en.json`. Plain text, no emoji.

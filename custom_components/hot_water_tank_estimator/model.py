@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
+from itertools import pairwise
 import math
 from typing import Any
 
@@ -59,9 +60,12 @@ from .const import (
     DEFAULT_THERMOCLINE_WIDTH,
     DEFAULT_USABLE_FRACTION,
     DETECTOR_HOLD_SECONDS,
+    HEAT_ZONE_RAMP,
     HEATING_TIMEOUT_SECONDS,
     MIN_RUN_MINUTES,
+    PROFILE_POINTS,
     SHOWER_MIN_MINUTES,
+    THERMOCLINE_MIN_HALF_WIDTH,
     WATER_HEAT_CAPACITY_WH,
 )
 
@@ -363,8 +367,100 @@ class ShowerMinutes:
     high: int
 
 
+@dataclass(frozen=True)
+class HeatUse:
+    """The heat left in the hot water and the heat used since the last charge, in kWh.
+
+    Attributes:
+        since: When the sums started: the last charge, or a manual state.
+        left: The heat of the hot water that can still be drawn, above cold water.
+        showers: Heat taken by mixed draws.
+        other: Heat taken by other draws.
+        loss: Heat lost standing.
+    """
+
+    since: datetime
+    left: float
+    showers: float
+    other: float
+    loss: float
+
+
 BASIS_CURRENT_SHOWER = "current_shower"
 BASIS_MEDIAN = "median"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Layers:
+    """How the water lies in the tank, for drawing it. Heights are fractions from the bottom.
+
+    Attributes:
+        unusable: c = 1 - u, the share that is never drawn hot, at the bottom.
+        boundary: f_d = min(1, c + f), the height of the middle of the thermocline.
+        half_width: a, half the thermocline's height.
+        t_cold: The cold water temperature in C.
+        t_ch: The charged temperature in C.
+        zone_rise: x in K: the mixed zone of the heat below the hot layer is at t_cold + x.
+    """
+
+    unusable: float
+    boundary: float
+    half_width: float
+    t_cold: float
+    t_ch: float
+    zone_rise: float
+
+    def base_temperature(self, height: float) -> float:
+        """Return the temperature in C at a height without the mixed zone."""
+        if self.boundary <= 0:
+            return self.t_ch
+        if self.half_width <= 0:
+            return self.t_cold if height <= self.boundary else self.t_ch
+        bottom = self.boundary - self.half_width
+        share = _clamp01((height - bottom) / (2 * self.half_width))
+        return self.t_cold + (self.t_ch - self.t_cold) * share
+
+    def temperature(self, height: float) -> float:
+        """Return the temperature in C at a height: the layers and the mixed zone."""
+        return self.base_temperature(height) + max(0.0, self._over_base(height))
+
+    def _over_base(self, height: float) -> float:
+        """Return the mixed zone's temperature minus the layers' at a height, in K."""
+        ramp = _clamp01((height - self.unusable) / HEAT_ZONE_RAMP + 0.5)
+        return self.t_cold + self.zone_rise * ramp - self.base_temperature(height)
+
+    def profile(self, points: int = PROFILE_POINTS) -> list[float]:
+        """Return the temperatures in C at even heights from the bottom to the top."""
+        return [self.temperature(i / (points - 1)) for i in range(points)]
+
+    def mean_rise(self) -> float:
+        """Return the mean over the height of what the mixed zone adds, in K (exact).
+
+        Both profiles are straight lines between the breakpoints, so each part is the area
+        of a trapezium, or of the triangle above the point where the lines cross.
+        """
+        edges = {
+            0.0,
+            1.0,
+            self.boundary - self.half_width,
+            self.boundary + self.half_width,
+            self.unusable - HEAT_ZONE_RAMP / 2,
+            self.unusable + HEAT_ZONE_RAMP / 2,
+        }
+        area = 0.0
+        for low, high in pairwise(sorted(edge for edge in edges if 0 <= edge <= 1)):
+            # From two inner points, so that a step at an edge is on the right side.
+            first, second = (
+                self._over_base(y)
+                for y in (low + (high - low) / 4, high - (high - low) / 4)
+            )
+            start = 1.5 * first - 0.5 * second
+            end = 1.5 * second - 0.5 * first
+            if start >= 0 and end >= 0:
+                area += (start + end) / 2 * (high - low)
+            elif start > 0 or end > 0:
+                area += max(start, end) ** 2 / abs(end - start) / 2 * (high - low)
+        return area
 
 
 def _finite(value: Any) -> bool:
@@ -827,6 +923,72 @@ class TankModel:
         return _clamp01((self.t_ch - self.t_hot) / span)
 
     @property
+    def layers(self) -> Layers:
+        """Return how the water lies in the tank, for drawing it.
+
+        During a heating run the heat of the run is drawn in the mixed zone, not in the hot
+        layer: f and L are those of `docs/model.md` with H, the heat of the run.
+        """
+        span = self.t_ch - self.t_cold
+        run = 0.0
+        cold = self.cold_fraction
+        if self._heating:
+            energy = self._run_energy - self._startup_used
+            run = energy * 1000 / (WATER_HEAT_CAPACITY_WH * self.options.volume)
+            if span > 0:
+                cold = _clamp01((self.t_ch - self.t_hot + run) / span)
+        unusable = 1 - self.options.usable_fraction
+        boundary = min(1.0, unusable + cold)
+        if boundary > 1 - 1e-9:
+            boundary = 1.0  # out of hot water: a rounding error must not leave a ramp
+        half_width = max(
+            0.0,
+            min(
+                self.options.thermocline_width / 2,
+                boundary - unusable + THERMOCLINE_MIN_HALF_WIDTH,
+                boundary,
+                1 - boundary,
+            ),
+        )
+        layers = Layers(
+            unusable=unusable,
+            boundary=boundary,
+            half_width=half_width,
+            t_cold=self.t_cold,
+            t_ch=self.t_ch,
+            zone_rise=0.0,
+        )
+        heat = self.heat_below + run
+        if heat <= 0 or span <= 0:
+            return layers
+        # The mean rise grows with x, so bisection finds the x that holds the heat. 25 steps
+        # give x to span / 2**25, under 0.00001 K for any tank.
+        low, high = 0.0, span
+        if replace(layers, zone_rise=high).mean_rise() > heat:
+            for _ in range(25):
+                middle = (low + high) / 2
+                if replace(layers, zone_rise=middle).mean_rise() < heat:
+                    low = middle
+                else:
+                    high = middle
+        return replace(layers, zone_rise=high)
+
+    @property
+    def heat_use(self) -> HeatUse:
+        """Return the heat left in the hot water and the heat used since the last charge."""
+        capacity = WATER_HEAT_CAPACITY_WH * self.options.volume / 1000  # kWh/K
+        sums = self._sums
+        lift = max(0.0, self.t_ch - self.t_cold)
+        return HeatUse(
+            since=self._now - timedelta(hours=sums.hours),
+            left=self.tank_litres_exact * WATER_HEAT_CAPACITY_WH * lift / 1000,
+            showers=capacity * sums.mixed,
+            # A reclassification can leave a rounding error below 0.
+            other=max(0.0, capacity * self.options.other_hot_share * sums.other),
+            loss=capacity * self.options.loss_coefficient * sums.loss,
+        )
+
+    @property
     def t_hot(self) -> float:
         """Return the hot-layer average `t_avg - L` in C."""
         return self.t_avg - self.heat_below
@@ -926,6 +1088,17 @@ class TankModel:
         return self._classifier.detected
 
     @property
+    def shower_flow_until(self) -> datetime | None:
+        """Return when the draw session of a detected shower expires, None without both.
+
+        Water counts as flowing until then. The session stays open in the model until its
+        next call, so the time can be in the past.
+        """
+        if not self._classifier.detected or not self._classifier.session_active:
+            return None
+        return self._classifier.session_expiry
+
+    @property
     def next_shower_end(self) -> datetime | None:
         """Return when the shower in progress ends if no water is drawn, None without one.
 
@@ -1011,6 +1184,19 @@ class TankModel:
     def events(self) -> list[ModelEvent]:
         """Return the event log, oldest first."""
         return list(self._events)
+
+    @property
+    def last_outside_heat(self) -> datetime | None:
+        """Return the time of the last heat outside a run since the last run ended.
+
+        It is read from the event log, which starts empty after a restart.
+        """
+        for event in reversed(self._events):
+            if event.kind == EventKind.HEAT and event.change.get("outside_run"):
+                return event.time
+            if "run_start" in event.change:  # a charge or a short run
+                break
+        return None
 
     def ambient_temperature(self, now: datetime) -> float:
         """Return t_ambient in use at a time.

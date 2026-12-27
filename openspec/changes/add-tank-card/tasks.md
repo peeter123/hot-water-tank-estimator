@@ -17,24 +17,24 @@ Applies to every group:
 
 ## 1. Data for the card
 
-- [ ] 1.1 Add read-only properties to `model.py` for the layer heights (design decision 1) and the heat left and used
+- [x] 1.1 Add read-only properties to `model.py` for the layer heights (design decision 1) and the heat left and used
   since the last charge (design decision 2). Verify: tests with the numbers of the scenarios "Half used tank", "Just
   after a charge", "Little water used", "Out of hot water", "Usable fraction learned", "Showers, taps and loss", "Heat
   left", "Heat outside a heating run", "Much heat", "Tank filled with heat", "Run in progress", "Shower during a run"
   and "Run ends with a charge"; a test over a grid of `f` and `w` that the boundary never falls as `f` rises, that the
   share above it times the volume equals the unrounded hot water remaining, and that the added area equals `L` while the
   rise is not limited; and the existing model and replay tests pass unchanged.
-- [ ] 1.2 Add the message of design decision 3 and the WebSocket command `hot_water_tank_estimator/subscribe_tank` in a
+- [x] 1.2 Add the message of design decision 3 and the WebSocket command `hot_water_tank_estimator/subscribe_tank` in a
   module of its own, registered in `async_setup`. Verify: tests for the first message, the scenarios "Water drawn",
   "Input without a change", "Same as the entities", "Hot water ran out pressed" and "User without permission", an
   unknown device, a device of another integration, two tanks, and an unsubscribe that leaves no listener.
-- [ ] 1.3 Keep the subscription through a reload, a failed setup and the removal of the entry. Verify: tests that a
+- [x] 1.3 Keep the subscription through a reload, a failed setup and the removal of the entry. Verify: tests that a
   reload gives `not_loaded` and then `ok` with values of the new estimator, that `waiting` comes before the first
   readings, and that a removed entry gives `not_loaded` without an error in the log.
-- [ ] 1.4 Send `shower_until` only while a shower is detected and a draw session is open, and `recovery_until` from the
+- [x] 1.4 Send `shower_until` only while a shower is detected and a draw session is open, and `recovery_until` from the
   last heat event outside a run. Verify: tests for the scenarios of "Heat recovery" and for "Water stops
   during a shower" and "Tap outside a shower" at the level of the message.
-- [ ] 1.5 Describe the layers for drawing and the heat use in `docs/model.md`, with formulas, units and reasons, and the
+- [x] 1.5 Describe the layers for drawing and the heat use in `docs/model.md`, with formulas, units and reasons, and the
   subscription in the architecture rules of `docs/development.md`. Verify: `python scripts/lint.py` passes.
 
 ## 2. Card toolchain
@@ -75,7 +75,8 @@ Applies to every group:
 ## 4. Configuration, compact layout and live data
 
 - [ ] 4.1 Connect the card to the subscription and add the states without data. Verify: tests with a mock connection for
-  the scenarios of "States without data", a changed device, and a card that leaves the page and closes its subscription.
+  the scenarios of "States without data", a changed device, a card that leaves the page and closes its subscription,
+  and a new attempt after `unknown_command` (design decision 5).
 - [ ] 4.2 Add the options, the visual editor, the picker entry, the stub config and the sample values. Verify: tests for
   the scenarios of "Card configuration", "Visual editor", "Colour options" and "Loaded twice".
 - [ ] 4.3 Add the compact layout and the grid sizes. Verify: a test for "Compact layout" and a browser test at 3 and 6

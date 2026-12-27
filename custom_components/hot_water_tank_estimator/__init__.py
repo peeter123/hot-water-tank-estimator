@@ -11,6 +11,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN, STORAGE_VERSION
 from .estimator import TankConfig, TankConfigEntry, TankEstimator, async_delete_issues
 from .services import async_setup_services
+from .websocket import async_setup_websocket
 
 PLATFORMS = [
     Platform.SENSOR,
@@ -24,8 +25,9 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions, which do not depend on a config entry."""
+    """Register the actions and commands, which do not depend on a config entry."""
     async_setup_services(hass)
+    async_setup_websocket(hass)
     return True
 
 

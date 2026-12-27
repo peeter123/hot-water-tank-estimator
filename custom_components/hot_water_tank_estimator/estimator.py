@@ -284,6 +284,8 @@ class TankEstimator:
         self._stopped = False
         # True once the current states of the sources have been fed to the model.
         self.fed = False
+        # True once the tank sensor has given a usable reading to this estimator.
+        self.tank_sensor_read = False
         self._save_pending = False
         self._fit_lock = asyncio.Lock()
         # Counts the button presses and manual resets, so a fit that was running while one
@@ -560,6 +562,16 @@ class TankEstimator:
         return reports
 
     @property
+    def flow_temperature(self) -> float | None:
+        """Return the last flow temperature in C, None when unavailable or not used."""
+        return self._flow
+
+    @property
+    def return_temperature(self) -> float | None:
+        """Return the last return temperature in C, None when unavailable or not used."""
+        return self._return
+
+    @property
     def shower_timer_at(self) -> datetime | None:
         """Return when the shower end timer is set for, None when none is pending."""
         return self._shower_timer_at
@@ -598,6 +610,8 @@ class TankEstimator:
         text = STATE_UNAVAILABLE if state is None else state.state
         for role in self.config.routes.get(entity_id, ()):
             value = convert_reading(role, text, unit)
+            if role == TANK_TEMPERATURE and value is not None:
+                self.tank_sensor_read = True
             model = self.model
             match role:
                 case "tank_temperature":

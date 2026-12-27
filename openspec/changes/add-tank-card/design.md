@@ -91,6 +91,9 @@ f_run   = min(1, (t_ch - t_hot + H) / (t_ch - t_cold))       used for f in f_d
 L_run   = L + H                                              used for L in the mixed zone
 ```
 
+- **A run that heats past the old charged temperature.** `t_ch` then rises with the run, so `f_run` rises too, but this
+  does not show: at that moment `x` reaches its limit, and all water above the heater is drawn at `t_ch`. All eight runs
+  of a recorded week did this. A draw after it leaves a slightly warmer layer at the top; the energy stays right.
 - `H` is counted from the run's energy and not from the change of `t_hot`, so a shower during the run still takes its
   water from the hot layer.
 - The figures stay those of the entities, so during a run the hot part is smaller than the hot water remaining. The text
@@ -148,7 +151,7 @@ with a result, then one message at once and one after each change:
 
 | Field | Meaning |
 |---|---|
-| `status` | `ok`, `waiting` (no source has been read yet) or `not_loaded`; the other fields come only with `ok` |
+| `status` | `ok`, `waiting` (a new tank whose tank sensor has not been read yet) or `not_loaded`; the other fields come only with `ok` |
 | `volume` | L |
 | `t_charged`, `t_cold` | C, 0.1 |
 | `layers` | `unusable` (`c`) and `sensor` heights, 0-1 (0.001), and `profile`, the temperature `t(y)` in C (0.1) at 81 even heights from the bottom to the top |
@@ -171,6 +174,11 @@ with a result, then one message at once and one after each change:
 - **`recovery_until`** comes from the time of the last heat event outside a run in the model's event log, so the model
   gets no new state. A counter reports such heat in steps: 0.1 kWh at 1 kW is one step in 6 minutes, and at 0.4 kW one
   in 15 minutes. After a restart it starts at the next step.
+- **`waiting`** lasts while the model was not restored from the store and the tank sensor has not given a reading: until
+  then the model stands on a fallback temperature. A restored model has values, also while every source is still
+  unavailable after a restart, and the entities show them too.
+- **Heat the model does not count.** The model can drop a step of heat outside a run because the tank sensor reads
+  colder. `recovery_until` still counts that step: the heater did give heat.
 - **Reload.** The subscription holds the entry ID, not the estimator. It listens to the signal and to the entry's state
   (`async_on_state_change`, core) and sends `not_loaded` for any state other than loaded. The last call before an unload
   comes at "unload in progress" (core), which this covers. A removed entry gives `not_loaded` as well.
@@ -207,7 +215,9 @@ cannot work in YAML mode.
   and `hot`). Without `device_id` it shows sample values and says so; that is also the picker's preview. The stub config
   takes the first tank device when there is one.
 - It opens the subscription when it is in the page and has a device, and closes it when it leaves the page or the device
-  changes. Home Assistant's connection renews subscriptions after a reconnect.
+  changes. Home Assistant's connection renews subscriptions after a reconnect, but only once. After a restart
+  the web server answers before this integration is set up, so the renewal can fail with `unknown_command`. The card
+  then subscribes again every 5 s (a chosen value) while it is in the page, and shows the tank as not loaded meanwhile.
 - **Colours** follow the temperature on a fixed scale, so a tank charged to 45 C looks less hot than one at 60 C,
   blended between three points and constant outside them:
 
@@ -287,10 +297,11 @@ cannot work in YAML mode.
   | `halo` | one soft glow around the heater in the same tint, pulsing in 4 s |
   | `none` | nothing |
 
-  - Waves and patches go from the heater's top to the top of the mixed zone: the first height where the profile without
-    the zone is more than 0.5 K above the zone's temperature. That is the water the heater is warming, so the height
-    grows during a run. The travel is 40 to 150 drawing units: the effect is there for the whole run, also when the
-    drawn water is already at the charged temperature, and does not get too fast in an empty tank.
+  - Waves and patches go from the heater's top to the top of the mixed zone: the first height above the heater where the
+    sent profile is more than 0.5 K above its value just above the heater (at `c` + 0.05), or the top of the tank. That
+    is the water the heater is warming, so the height grows during a run. The travel is 40 to 150 drawing units: the
+    effect is there for the whole run, also when the drawn water is already at the charged temperature, and does not
+    get too fast in an empty tank.
   - The flow temperature does not limit it (user review 2026-12-26). While a run is active the heater is warmer than the
     water around it, so a comparison that says otherwise only shows that the drawn temperatures are an estimate.
   - Only position and opacity are animated, never a filter, so that phones and wall tablets keep up. The effect lies
