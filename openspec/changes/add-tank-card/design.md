@@ -340,10 +340,16 @@ cannot work in YAML mode.
   (bun's documentation), and Vitest declares only Node.js as supported. The `--bun` flag, which would run them in bun,
   is not used. The tests are started with `bun run test`, because `bun test` is bun's own test runner.
 - The build goes to a git-ignored folder. `bun run release` runs the checks, loads the build once to see that the
-  element registers, and copies it to `custom_components/hot_water_tank_estimator/frontend/`. The bundle keeps Lit's
-  licence notice.
+  element registers, and copies it to `custom_components/hot_water_tank_estimator/frontend/`.
+- **Same build everywhere.** The build always runs in production mode, whatever `NODE_ENV` says: with `development`,
+  Lit's larger development build would be bundled, and the comparison on the same PC would not notice.
+- **Licences.** The bundle starts with Lit's full licence text, read from the installed package at build time, because
+  BSD-3-Clause asks for its conditions and disclaimer in binary copies too, and users only get this file. The release
+  refuses a bundle without that text, or with modules of any package besides Lit's own. Lit's decorators would add a
+  helper of another package, so the card uses `static properties`.
 - `python scripts/lint.py --card` runs the card's checks, builds it and compares the build with the committed bundle.
-  It is an option, like `--hassfest`, so a Python-only change needs neither. Missing bun, Node.js or packages exits 2.
+  It is an option, like `--hassfest`, so a Python-only change needs neither. Missing bun, Node.js, packages or browser
+  exits 2, and so does an installed package whose version differs from the lock file.
   CI runs it in a job of its own.
 - The Python checks skip `frontend/node_modules`, the lock file and the bundle.
 

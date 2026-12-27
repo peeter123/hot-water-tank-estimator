@@ -2,9 +2,11 @@
 """Claude Code PostToolUse hook: format and check the file that was just edited.
 
 Reads the hook payload (JSON) from stdin. For a Python file it runs the pinned ruff fix,
-format and check; for a Markdown file it repairs line endings and the final newline and
-checks the format; for a YAML file it runs yamllint. When a test module exists for an
-edited module under custom_components/ or scripts/, it runs that module's tests too.
+format and check; for a TypeScript file of the dashboard card it runs Prettier, ESLint, the
+type check and the related unit tests; for a Markdown file it repairs line endings and the
+final newline and checks the format; for a YAML file it runs yamllint. When a test module
+exists for an edited module under custom_components/ or scripts/, it runs that module's tests
+too.
 Findings go to stderr with exit code 2, so Claude sees them. Standard library only.
 """
 
@@ -19,11 +21,16 @@ import md_format
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def capture(args: list[str]) -> tuple[int, str]:
+def capture(args: list[str], cwd: Path = ROOT) -> tuple[int, str]:
     """Run a command and return its exit code and combined output."""
     try:
         result = subprocess.run(
-            args, cwd=ROOT, capture_output=True, text=True, check=False
+            args,
+            cwd=cwd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
         )
     except OSError as error:
         return 2, f"{args[0]}: {error}"
@@ -52,6 +59,45 @@ def check_python(path: Path) -> list[str]:
             )
         elif code:
             problems.append(output[-4000:])
+    return problems
+
+
+def check_card(path: Path) -> list[str]:
+    """Format, lint and type-check one TypeScript file of the card, then run its unit tests."""
+    try:
+        node = lint.card_node()
+    except lint.ToolError as error:
+        return [f"tool failure: {error}"]
+    name = path.relative_to(lint.CARD_DIR).as_posix()
+    modules = lint.CARD_DIR / "node_modules"
+
+    def tool(script: str, *args: str) -> list[str]:
+        code, output = capture([node, str(modules / script), *args], cwd=lint.CARD_DIR)
+        return [output[-4000:]] if code else []
+
+    before = path.read_bytes()
+    problems = tool("prettier/bin/prettier.cjs", "--write", "--log-level", "warn", name)
+    reformatted = path.read_bytes() != before
+    in_node_config = "/" not in name or name.startswith("test/node/")
+    config = "tsconfig.node.json" if in_node_config else "tsconfig.json"
+    problems += tool("eslint/bin/eslint.js", "--max-warnings", "0", name)
+    problems += tool("typescript/bin/tsc", "-p", config)
+    problems += tool(
+        "vitest/vitest.mjs",
+        "related",
+        name,
+        "--run",
+        "--project",
+        "unit",
+        "--passWithNoTests",
+    )
+    if reformatted:
+        note = f"Prettier reformatted {name}; read it again before the next edit."
+        if problems:
+            return [note, *problems]
+        # Plain stdout does not reach Claude; this does.
+        output = {"hookEventName": "PostToolUse", "additionalContext": note}
+        print(json.dumps({"hookSpecificOutput": output}))
     return problems
 
 
@@ -92,6 +138,10 @@ def main() -> int:
         return 0
     if path.suffix == ".py":
         problems = check_python(path)
+    elif path.suffix == ".ts" and relative.startswith("frontend/"):
+        if relative.startswith(("frontend/node_modules/", "frontend/build/")):
+            return 0
+        problems = check_card(path)
     elif path.suffix == ".md" and not relative.startswith(lint.MARKDOWN_EXCLUDE):
         problems = check_markdown(path)
     elif path.suffix in {".yaml", ".yml"}:

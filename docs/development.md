@@ -7,13 +7,14 @@ They apply to every file a change creates or edits.
 
 `scripts/lint.py` is the single entry point. It uses only the Python standard library and runs every tool through
 `uvx` or `uv run` at an exact version, never from `PATH` (Docker, where used, comes from `PATH` and runs a pinned
-image), so it needs no venv; it does need [uv](https://docs.astral.sh/uv/). Exit status: `0` clean, `1` findings,
-`2` a tool could not be run.
+image), so it needs no venv; it does need [uv](https://docs.astral.sh/uv/). Only `--card` also needs bun and Node.js
+(see [Dashboard card](#dashboard-card)). Exit status: `0` clean, `1` findings, `2` a tool could not be run.
 
 ```sh
 python scripts/lint.py          # ruff check, ruff format --check, Markdown format, codespell, yamllint, pytest
 python scripts/lint.py --fix    # apply ruff fixes, ruff format and Markdown line-ending fixes, then check
 python scripts/lint.py --hassfest   # the same, plus hassfest
+python scripts/lint.py --card   # the same, plus the dashboard card's checks and build
 ```
 
 Home Assistant does not run on native Windows, so the tests run in a container (`pytest_command` in
@@ -61,10 +62,66 @@ The Claude Code hook in `.claude/settings.json` runs `scripts/check_on_edit.py` 
 handles each file type differently:
 - an edited `.py` file: ruff fix, ruff format and ruff check, then that module's tests (`tests/test_<module>.py`)
   when they exist;
+- an edited `.ts` file of the dashboard card: Prettier, ESLint, the type check, then the related unit tests (it
+  needs Node.js and the card's packages);
 - an edited `.md` file: the line endings and final newline are repaired and the format is checked;
 - an edited YAML file: yamllint.
 
 Findings come back with exit code 2, so the editing agent sees them and fixes them before moving on.
+
+## Dashboard card
+
+The card's source is in `frontend/`, a package of its own: TypeScript and Lit 3, bundled by Vite into one file,
+tested with Vitest (happy-dom, and headless Chromium through Playwright), linted with ESLint and formatted with
+Prettier. The built file `custom_components/hot_water_tank_estimator/frontend/hot-water-tank-card.js` is committed,
+because HACS installs the repository's files as they are. It is 21 kB (7.6 kB gzipped). Change the source
+and the built file in the same commit.
+
+**Build.** It always runs in production mode, whatever `NODE_ENV` says: with `development`, Lit's larger development
+build would be bundled, and the comparison on the same PC would not notice. The bundle starts with Lit's full licence
+text, read from `node_modules/lit/LICENSE`, because BSD-3-Clause asks for its conditions and disclaimer in binary
+copies too, and users only get this file. Only Lit's packages (`lit`, `lit-html`, `lit-element` and
+`@lit/reactive-element`) may be bundled, so the card declares its properties with `static properties` and not with
+Lit's decorators, which would add a helper of another package.
+
+**Tools.** bun installs the packages and runs the scripts; Node.js runs the tools themselves (`--bun` is not used).
+Install both, then in `frontend/`:
+
+```sh
+bun ci                              # the locked packages
+bunx playwright install chromium    # the browser of the locked Playwright version
+bun run check                       # types, lint, format and tests
+bun run test                        # the tests only (`bun test` is bun's own runner: do not use it)
+bun run format                      # apply Prettier
+bun run release                     # check, build, load the build and copy it to the integration
+```
+
+`bun run release` copies `frontend/build/` to the integration's folder only when the build is that one file, is not
+older than the source, holds Lit's licence notices and full text, holds no module of another package than Lit's and
+registers the card when loaded.
+
+**Versions.** `bun.lock` holds the exact versions, and `bunfig.toml` sets `minimumReleaseAge = 259200`, so bun
+takes a package version only when it is at least 3 days old. To change a version, edit `package.json`, run
+`bun install` and commit the lock file.
+
+| Tool | Version | Named in |
+|---|---|---|
+| bun | 1.4.5 | `packageManager` in `frontend/package.json` |
+| Node.js | 24.22.3 (`package.json` accepts 22.13 and later 22, 24, or 26 and later) | `lint.yml` |
+| Lit | 3.3.3 | `bun.lock` |
+| Vite | 8.4.6 | `bun.lock` |
+| Vitest, `@vitest/browser-playwright` | 5.1.2 | `bun.lock` |
+| Playwright (Chromium 161) | 1.66.1 | `bun.lock` |
+| happy-dom | 21.0.4 | `bun.lock` |
+| TypeScript | 6.0.3, because typescript-eslint supports versions below 6.1 | `bun.lock` |
+| ESLint, typescript-eslint | 10.17.0, 8.77.0 | `bun.lock` |
+| Prettier | 3.10.3 | `bun.lock` |
+
+**Checks.** `python scripts/lint.py --card` runs `bun run check`, builds the card and compares the build with the
+committed file; a difference is a finding. Without bun, Node.js, the installed packages or a headless Chromium that
+starts it exits `2`, and so it does when the installed version of a direct package differs from `bun.lock`. It
+installs nothing: run `bun ci` after a pull. A build on Windows and one on Linux give the same file, so CI can compare
+them.
 
 ## Tool versions
 
@@ -81,6 +138,8 @@ core integrations:
 | uv image (tests and hassfest in Docker) | `ghcr.io/astral-sh/uv:0.13.1-python3.14-trixie-slim` | `scripts/lint.py` |
 | uv in CI | 0.13.1 | the version of that image, set in `lint.yml` |
 | `actions/checkout`, `actions/setup-python` | v7 | tags (latest majors, 2026-11-03) |
+| `actions/setup-node` | v7 | tag (latest major, 2026-12-27) |
+| `oven-sh/setup-bun` | SHA of v2.2.0 | latest release on 2026-12-27 |
 | `astral-sh/setup-uv` | SHA of v10.3.3 | its README's pin |
 | `home-assistant/actions/hassfest`, `hacs/action` | `master`, `main` | documented without release tags |
 | pytest-homeassistant-custom-component | 0.13.375 | `requirements_test.txt`; targets Home Assistant 2026.10.4 |
@@ -171,8 +230,10 @@ Two workflows in `.github/workflows/` run on every push and pull request:
 - `validate.yml` runs hassfest (`home-assistant/actions/hassfest`) and the HACS action (`hacs/action`, category
   integration). The HACS check needs the repository's description, topics and issues, so it fails until the GitHub
   repository has them.
-- `lint.yml` sets up Python (from `.python-version`) and uv (pinned, see the table) and runs `python scripts/lint.py`.
-  On Linux that runs pytest through `uv run` with the pinned `requirements_test.txt`.
+- `lint.yml` has two jobs. The first sets up Python (from `.python-version`) and uv (pinned, see the table) and runs
+  `python scripts/lint.py`. On Linux that runs pytest through `uv run` with the pinned `requirements_test.txt`. The
+  second also sets up Node.js and bun, installs the card's packages with `bun ci` (which fails when `package.json`
+  and `bun.lock` differ) and Playwright's Chromium, and runs `python scripts/lint.py --card`.
 
 Check the workflow files with
 `uvx check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/*.yml`.

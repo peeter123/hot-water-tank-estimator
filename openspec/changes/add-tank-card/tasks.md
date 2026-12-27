@@ -39,21 +39,28 @@ Applies to every group:
 
 ## 2. Card toolchain
 
-- [ ] 2.1 Create `frontend/` with the set-up of design decision 6 and a card that only registers its element and shows
+- [x] 2.1 Create `frontend/` with the set-up of design decision 6 and a card that only registers its element and shows
   its name. Every package version is at least 3 days old. Verify: `bun ci` and `bun run check` pass in `frontend/`, and
   `node_modules` and the build folder are git-ignored.
-- [ ] 2.2 Add `bun run release`, which checks, builds, loads the build and copies it to the integration's `frontend/`
+- [x] 2.2 Add `bun run release`, which checks, builds, loads the build and copies it to the integration's `frontend/`
   folder. Verify: the copy happens only when the element registers (a test build without it is refused), and the bundle
   holds Lit's licence notice.
-- [ ] 2.3 Add `--card` to `scripts/lint.py` and keep the Python checks away from `node_modules`, the lock file and the
+- [x] 2.3 Add `--card` to `scripts/lint.py` and keep the Python checks away from `node_modules`, the lock file and the
   bundle. Extend the edit hook to the card's TypeScript files. Verify: the scenarios "Card source changed without a new
   build" and "No bun or Node.js" by hand, with the output noted here, and `python scripts/lint.py` without the option
   passes.
-- [ ] 2.4 Check that Windows and Linux give the same bundle, by building in a Linux container. Verify: the two files
+  Checked by hand on 2026-12-27:
+  - card name changed without a new build: `--card` passed the card's checks, printed
+    `custom_components/hot_water_tank_estimator/frontend/hot-water-tank-card.js is not the build of the card's source:
+    run `bun run release` in frontend/ and commit the file` and `lint: findings`, and exited 1;
+  - bun and Node.js hidden from the PATH of the lint process: without the option every check ran (734 tests,
+    `lint: clean`, exit 0); with `--card` the same checks ran, then `the card needs bun and Node.js; see
+    docs/development.md`, exit 2.
+- [x] 2.4 Check that Windows and Linux give the same bundle, by building in a Linux container. Verify: the two files
   have the same SHA-256. If not, stop: how CI compares the build is then a decision point for the user.
-- [ ] 2.5 Add a CI job for `--card`. Verify: `check-jsonschema` passes on the workflow files; the first run on GitHub is
-  checked after the user pushes.
-- [ ] 2.6 Describe the toolchain, its pinned versions and the bundle size in `docs/development.md`, and `frontend/` in
+- [x] 2.5 Add a CI job for `--card`. Verify: `check-jsonschema` passes on the workflow files. The first run on GitHub is
+  task 6.5.
+- [x] 2.6 Describe the toolchain, its pinned versions and the bundle size in `docs/development.md`, and `frontend/` in
   `AGENTS.md`. Verify: `python scripts/lint.py --card` passes.
 
 ## 3. Full layout
@@ -113,3 +120,5 @@ Every step here needs the user's explicit authorization in the session.
 - [ ] 6.4 User review: decide which of the existing hot water tiles the card replaces, and record the decision with its
   date here. Verify: the dashboard matches the decision, and the dashboard notes in `private/installation.md` are
   current.
+- [ ] 6.5 After the user has pushed the change, check the first GitHub run of the card's CI job, including the browser
+  tests, which run on Linux for the first time there. Verify: the job is green, with the date noted here.

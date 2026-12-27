@@ -9,3 +9,7 @@ __pycache__/
 *.ffs_db
 htmlcov/
 .idea/
+node_modules/
+frontend/build/
+frontend/.vitest/
+__screenshots__/

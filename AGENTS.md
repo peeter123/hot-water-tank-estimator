@@ -6,9 +6,12 @@ only in the git-ignored `private/` folder.
 
 - Code: `custom_components/hot_water_tank_estimator/`. `model.py` is pure Python with no Home Assistant imports, so
   unit tests and `scripts/backtest.py` can run it directly.
+- Dashboard card: `frontend/` (TypeScript and Lit, managed with bun; its tests are in `frontend/test/`). Its build
+  is committed in `custom_components/hot_water_tank_estimator/frontend/`: after a source change run `bun run release`
+  in `frontend/`. See "Dashboard card" in `docs/development.md`.
 - Tests: `tests/`, using pytest and `pytest-homeassistant-custom-component`. Fixtures use made-up entity IDs.
 - Check everything with `python scripts/lint.py` once it exists (ruff, Markdown format, tests). Pinned tool
-  versions and architecture rules are in `docs/development.md`.
+  versions and architecture rules are in `docs/development.md`. After a card change use `python scripts/lint.py --card`.
 - Planning: OpenSpec in `openspec/`. When applying a change, follow "Implementation workflow" and "Review loop" in
   `openspec/config.yaml`:
   - the main session only briefs and reviews;
