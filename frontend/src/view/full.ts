@@ -3,22 +3,12 @@ import { html, nothing, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import { LOSS_COLOR, waterColor } from '../lib/colors';
 import { clockTime, degrees, energy, temperature, volume } from '../lib/format';
-import { heaterShape, RIGHT, viewBox, yOfHeight, type ViewBox } from '../lib/geometry';
-import { barSegments, heaterState, lowWarning, showerFlows, type BarPart } from '../lib/state';
-import { NBSP, STRINGS } from '../strings';
-import type { CardOptions, HassLike, TankData, TankMessage } from '../types';
+import { heaterShape, MARKER, RIGHT, viewBox, yOfHeight, type ViewBox } from '../lib/geometry';
+import { barSegments, heaterState, showerFlows, type BarPart } from '../lib/state';
+import { STRINGS } from '../strings';
+import type { CardMessage, CardOptions, HassLike, TankData } from '../types';
+import { figure, ICONS, minutes, type OpenDetails } from './parts';
 import { coilHasTemperatures, emptyTankDrawing, tankDrawing } from './tank';
-
-/** The icons of the texts beside the tank; the figures have the icon of their entity. */
-export const ICONS = {
-  shower_minutes: 'mdi:timer-outline',
-  shower_litres: 'mdi:shower-head',
-  tank_litres: 'mdi:water-boiler',
-  heating: 'mdi:heat-wave',
-  recovery: 'mdi:recycle',
-  shower: 'mdi:water',
-  heatBelow: 'mdi:thermometer-chevron-up',
-} as const;
 
 /** The heights of the labels "top" and "bottom" when the sensor's label leaves them there. */
 const TOP_LABEL = 0.93;
@@ -29,12 +19,48 @@ const COIL_LABEL_GAP = 11;
 const percentX = (view: ViewBox, x: number): string => `${String(((x - view.x) / view.width) * 100)}%`;
 const percentY = (view: ViewBox, y: number): string => `${String(((y - view.y) / view.height) * 100)}%`;
 
-function label(name: 'top' | 'sensor' | 'bottom', value: string, top: string): TemplateResult {
-  return html`<div class="label ${name}" style=${styleMap({ top })}><b>${value}</b><span>${STRINGS[name]}</span></div>`;
+/** A temperature beside the tank. The sensor's, with an entity behind it, is a button for the entity's details. */
+function label(
+  name: 'top' | 'sensor' | 'bottom',
+  value: string,
+  top: string,
+  entityId: string | null = null,
+  open?: OpenDetails,
+): TemplateResult {
+  const parts = html`<b>${value}</b><span>${STRINGS[name]}</span>`;
+  if (entityId === null || !open) return html`<div class="label ${name}" style=${styleMap({ top })}>${parts}</div>`;
+  return html`<button
+    type="button"
+    class="label ${name}"
+    style=${styleMap({ top })}
+    @click=${() => {
+      open(entityId);
+    }}
+  >
+    ${parts}
+  </button>`;
+}
+
+/** Lets a tap on the marker in the drawing open the sensor's details; the label is the button for the keyboard. */
+function markerTarget(data: TankData, view: ViewBox, open: OpenDetails) {
+  const entityId = data.entities.tank_sensor;
+  if (entityId === null) return nothing;
+  const style = {
+    left: percentX(view, MARKER.line),
+    width: percentX(view, view.x + MARKER.dot + MARKER.radius - MARKER.line),
+    top: percentY(view, yOfHeight(data.layers.sensor)),
+  };
+  return html`<span
+    class="marker-target"
+    style=${styleMap(style)}
+    @click=${() => {
+      open(entityId);
+    }}
+  ></span>`;
 }
 
 /** The temperatures left of the tank. The sensor's label stays at its marker; the other two make room for it. */
-function temperatures(hass: HassLike | undefined, data: TankData, view: ViewBox): TemplateResult {
+function temperatures(hass: HassLike | undefined, data: TankData, view: ViewBox, open: OpenDetails): TemplateResult {
   const { profile, sensor } = data.layers;
   const at = percentY(view, yOfHeight(sensor));
   const reading = data.tank_sensor === null ? STRINGS.noValue : temperature(hass, data.tank_sensor, true);
@@ -44,7 +70,7 @@ function temperatures(hass: HassLike | undefined, data: TankData, view: ViewBox)
       temperature(hass, profile[profile.length - 1] ?? data.t_cold),
       `min(${percentY(view, yOfHeight(TOP_LABEL))}, calc(${at} - var(--label-height)))`,
     )}
-    ${label('sensor', reading, at)}
+    ${label('sensor', reading, at, data.entities.tank_sensor, open)}
     ${label(
       'bottom',
       temperature(hass, profile[0] ?? data.t_cold),
@@ -68,36 +94,40 @@ function coilTemperatures(hass: HassLike | undefined, data: TankData, options: C
   ];
 }
 
-function row(name: string, icon: string, content: TemplateResult | string): TemplateResult {
-  return html`<div class="row ${name}">
+/** A status text with its icon. */
+function status(name: string, icon: string, text: string): TemplateResult {
+  return html`<div class="row status ${name}">
     <ha-icon .icon=${icon} aria-hidden="true"></ha-icon>
-    <div>${content}</div>
+    <div>${text}</div>
   </div>`;
 }
 
-function figures(hass: HassLike | undefined, data: TankData, options: CardOptions): TemplateResult {
+function figures(hass: HassLike | undefined, data: TankData, options: CardOptions, open: OpenDetails): TemplateResult {
   const range =
     data.minutes_low === data.minutes_high
       ? nothing
       : html`<span class="range">${STRINGS.range(data.minutes_low, data.minutes_high)}</span>`;
   return html`
-    ${row(
+    ${figure(
       'minutes',
       ICONS.shower_minutes,
-      html`<div class="big ${lowWarning(data.shower_minutes, options.low_minutes)}">
-          ${data.shower_minutes}${NBSP}<small>${STRINGS.minutes}</small>
-        </div>
-        ${range}<span>${STRINGS.showerLeft}</span>`,
+      html`${minutes(data, options)}${range}<span>${STRINGS.showerLeft}</span>`,
+      data.entities.shower_minutes,
+      open,
     )}
-    ${row(
+    ${figure(
       'shower-water',
       ICONS.shower_litres,
       html`<b>${volume(hass, data.shower_litres)}</b><span>${STRINGS.showerWater}</span>`,
+      data.entities.shower_litres,
+      open,
     )}
-    ${row(
+    ${figure(
       'hot-water',
       ICONS.tank_litres,
       html`<b>${volume(hass, data.tank_litres)}</b><span>${STRINGS.hotWater}</span>`,
+      data.entities.tank_litres,
+      open,
     )}
   `;
 }
@@ -105,12 +135,12 @@ function figures(hass: HassLike | undefined, data: TankData, options: CardOption
 function statuses(hass: HassLike | undefined, data: TankData, now: number): TemplateResult {
   const state = heaterState(data, now);
   return html`<div class="statuses">
-    ${state === 'heating' ? row('status heating', ICONS.heating, STRINGS.heating) : nothing}
-    ${state === 'recovery' ? row('status recovery', ICONS.recovery, STRINGS.recovery) : nothing}
-    ${showerFlows(data, now) ? row('status shower', ICONS.shower, STRINGS.shower) : nothing}
+    ${state === 'heating' ? status('heating', ICONS.heating, STRINGS.heating) : nothing}
+    ${state === 'recovery' ? status('recovery', ICONS.recovery, STRINGS.recovery) : nothing}
+    ${showerFlows(data, now) ? status('shower', ICONS.shower, STRINGS.shower) : nothing}
     ${
       data.heat_below >= 0.1
-        ? row('status heat-below', ICONS.heatBelow, STRINGS.heatBelow(energy(hass, data.heat_below)))
+        ? status('heat-below', ICONS.heatBelow, STRINGS.heatBelow(energy(hass, data.heat_below)))
         : nothing
     }
   </div>`;
@@ -155,32 +185,34 @@ function bar(hass: HassLike | undefined, data: TankData, options: CardOptions, n
 export interface ViewInput {
   /** Unique on the page, for the ids inside the drawing. */
   id: string;
-  message: TankMessage;
+  /** Undefined until the subscription's first answer. */
+  message: CardMessage | undefined;
   options: CardOptions;
   hass: HassLike | undefined;
   now: number;
+  open: OpenDetails;
 }
 
-export function fullLayout({ id, message, options, hass, now }: ViewInput): TemplateResult {
-  if (message.status !== 'ok') {
+export function fullLayout({ id, message, options, hass, now, open }: ViewInput): TemplateResult {
+  if (message?.status !== 'ok') {
     return html`<div class="body without-data">
       <div class="tank ${options.pipes}">
         <div class="labels"></div>
         <div class="drawing">${emptyTankDrawing(options, STRINGS.noTank)}</div>
       </div>
-      <div class="info reason">${STRINGS[message.status]}</div>
+      <div class="info reason" role="status">${message ? STRINGS[message.status] : nothing}</div>
     </div>`;
   }
   const view = viewBox(options.pipes);
   return html`<div class="body">
       <div class="tank ${options.pipes}">
-        ${temperatures(hass, message, view)}
+        ${temperatures(hass, message, view, open)}
         <div class="drawing">
           ${tankDrawing(id, message, options, now, STRINGS.tank(volume(hass, message.tank_litres)))}
-          ${coilTemperatures(hass, message, options, view)}
+          ${coilTemperatures(hass, message, options, view)}${markerTarget(message, view, open)}
         </div>
       </div>
-      <div class="info">${figures(hass, message, options)}${statuses(hass, message, now)}</div>
+      <div class="info">${figures(hass, message, options, open)}${statuses(hass, message, now)}</div>
     </div>
     ${bar(hass, message, options, now)}`;
 }

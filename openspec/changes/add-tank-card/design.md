@@ -215,9 +215,12 @@ cannot work in YAML mode.
   and `hot`). Without `device_id` it shows sample values and says so; that is also the picker's preview. The stub config
   takes the first tank device when there is one.
 - It opens the subscription when it is in the page and has a device, and closes it when it leaves the page or the device
-  changes. Home Assistant's connection renews subscriptions after a reconnect, but only once. After a restart
-  the web server answers before this integration is set up, so the renewal can fail with `unknown_command`. The card
-  then subscribes again every 5 s (a chosen value) while it is in the page, and shows the tank as not loaded meanwhile.
+  changes. After a reconnect the card subscribes again itself: Home Assistant's connection renews a subscription only
+  once and does not tell the card when that fails. After a restart the web server answers before this integration is
+  set up, so the command can fail with `unknown_command`. The card then tries again every 5 s and shows the tank as not
+  loaded meanwhile. After `not_found` and `unauthorized` it tries again every 60 s, so a device or a permission that
+  comes back shows within a minute. Both times are chosen values, and the card only tries while it is in the page.
+- **Before the first answer** the card shows an empty tank without a text, so that no error flashes by.
 - **Colours** follow the temperature on a fixed scale, so a tank charged to 45 C looks less hot than one at 60 C,
   blended between three points, through a yellow of the card's own, and constant outside them:
 
@@ -232,7 +235,8 @@ cannot work in YAML mode.
   default medium colour: straight from blue to amber, water of 25 to 35 C is grey-green or brown. The card derives the
   yellow from the medium colour in OKLCH (lightness + 0.089, chroma x 0.94, hue + 21.6 degrees), so it follows a colour
   of the user, and calculates it itself, because older browsers cannot. A light cream was rejected: water of 25 C
-  became nearly white. The blend is in the OKLab colour space: a plain RGB blend of the blue and the amber is olive
+  became nearly white. Around 20 C the blend from blue to yellow is grey-green, which the user accepted on 2026-12-27
+  over a light tint there. The blend is in the OKLab colour space: a plain RGB blend of the blue and the amber is olive
   green around 25 C, which a large mixed zone shows (compared in the draft review). Text never relies on colour alone.
   Contrast is checked in light and dark theme.
 - **Style** (user decision 2026-12-26): a flat cutaway that matches the author's hrv-ventilation-card, without 3D
@@ -337,9 +341,11 @@ cannot work in YAML mode.
   "N/A" in the font of the temperature (user decision 2026-12-27).
 - **Units** follow Home Assistant's unit system: C or F, L or US gallons. Energy is in kWh.
 - **Sizes in the sections view:** full always 12 columns, with automatic height (user decision 2026-12-27: at 6
-  columns the tank and the figures are unreadable); compact 6 columns and 3
-  rows, at least 3 columns. Compact shows the shower minutes and the same tank with its layers and pipes, without the
-  heater, the sensor, the bar and the other texts, which would be too small to read.
+  columns the tank and the figures are unreadable) and at least 9 rows, so that a height saved for the compact layout
+  does not draw it over the next card; compact 6 columns and 3
+  rows, at least 3 columns and 3 rows. Compact shows the shower minutes and the same tank with its layers and pipes,
+  without the heater, the sensor, the bar and the other texts, which would be too small to read. It has no icon either,
+  and the minutes are beside the tank, or below it when the card is too narrow (user decision 2026-12-27).
 - Tapping a figure or the sensor marker opens the entity's more-info. The card calls no actions.
 
 ### 6. Toolchain

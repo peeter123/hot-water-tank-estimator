@@ -113,7 +113,10 @@ function marker(data: TankData): SVGTemplateResult {
   </g>`;
 }
 
-/** The drawing of a tank with values. `id` is unique on the page: the gradients and the clip path carry it. */
+/**
+ * The drawing of a tank with values; in the compact layout without the heater, its effect and the sensor marker.
+ * `id` is unique on the page: the gradients and the clip path carry it.
+ */
 export function tankDrawing(
   id: string,
   data: TankData,
@@ -123,7 +126,8 @@ export function tankDrawing(
 ): SVGTemplateResult {
   const { colors } = options;
   const { profile, unusable } = data.layers;
-  const view = viewBox(options.pipes);
+  const compact = options.layout === 'compact';
+  const view = viewBox(options.pipes, compact);
   const state = heaterState(data, now);
   const shape = heaterShape(options.heater, unusable);
   const gradient = coilHasTemperatures(data, options);
@@ -158,15 +162,18 @@ export function tankDrawing(
     )}
     ${wall()}
     <path class="water" d=${INNER_PATH} fill="url(#${id}-water)" />
-    ${state === 'heating' ? effect(id, data, options, shape, warmth) : ''}
-    ${heater(state, shape, color, options)}
-    ${marker(data)}
+    ${
+      compact
+        ? ''
+        : svg`${state === 'heating' ? effect(id, data, options, shape, warmth) : ''}
+          ${heater(state, shape, color, options)}${marker(data)}`
+    }
   </svg>`;
 }
 
 /** The tank without an estimate: its wall and pipes, without water. */
 export function emptyTankDrawing(options: CardOptions, label: string): SVGTemplateResult {
-  const view = viewBox(options.pipes);
+  const view = viewBox(options.pipes, options.layout === 'compact');
   const grey = 'var(--divider-color)';
   return svg`<svg viewBox="${view.x} ${view.y} ${view.width} ${view.height}" role="img" aria-label=${label}>
     ${pipes(options.pipes, grey, grey, false)}

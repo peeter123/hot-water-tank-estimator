@@ -2,7 +2,7 @@
 import '../dev/ha-stubs';
 import '../src/card';
 import type { HotWaterTankCard } from '../src/card';
-import { DEFAULT_OPTIONS, type CardOptions, type HassLike, type TankMessage } from '../src/types';
+import { DEFAULT_OPTIONS, type CardOptions, type HassLike, type CardMessage } from '../src/types';
 
 export const METRIC: HassLike = {
   config: { unit_system: { temperature: '°C', volume: 'L' } },
@@ -11,7 +11,7 @@ export const METRIC: HassLike = {
 export const US: HassLike = { ...METRIC, config: { unit_system: { temperature: '°F', volume: 'gal' } } };
 
 /** The text of an element with a plain space between its parts. */
-function spaced(element: Element): string {
+export function spaced(element: Element): string {
   const copy = element.cloneNode(true) as Element;
   for (const child of copy.querySelectorAll('*')) child.before(' ');
   return copy.textContent.replace(/\s+/g, ' ').trim();
@@ -33,11 +33,11 @@ export interface Mounted {
   text: (selector: string) => string | null;
   /** The colour of the water gradient's stop at a height, 0-1; the profile has a stop every 1.25 %. */
   water: (height: number) => string | null;
-  update: (message: TankMessage) => Promise<void>;
+  update: (message: CardMessage) => Promise<void>;
 }
 
 export async function mount(
-  message: TankMessage,
+  message: CardMessage,
   options: Partial<CardOptions> = {},
   hass: HassLike = METRIC,
   parent: HTMLElement = document.body,

@@ -1,5 +1,5 @@
 // The states of the preview page, each with a made-up message.
-import type { TankMessage } from '../src/types';
+import type { CardMessage } from '../src/types';
 import { mockTank, type MockState } from './mock-tank';
 
 /** The overrides of each state with values; they are applied to the base tank of mock-tank.ts. */
@@ -14,10 +14,12 @@ export const VALUES = {
   'Sensor unavailable': { sensor: null },
 } as const satisfies Record<string, Partial<MockState>>;
 
-export const STATES = [...Object.keys(VALUES), 'Waiting', 'Not loaded'];
+export const STATES = [...Object.keys(VALUES), 'Waiting', 'Not loaded', 'Not found', 'No access'];
 
-export function message(state: string, overrides: Partial<MockState> = {}): TankMessage {
+export function message(state: string, overrides: Partial<MockState> = {}): CardMessage {
   if (state === 'Waiting') return { status: 'waiting' };
   if (state === 'Not loaded') return { status: 'not_loaded' };
+  if (state === 'Not found') return { status: 'not_found' };
+  if (state === 'No access') return { status: 'unauthorized' };
   return mockTank({ ...VALUES[state as keyof typeof VALUES], ...overrides });
 }

@@ -74,27 +74,50 @@ Findings come back with exit code 2, so the editing agent sees them and fixes th
 The card's source is in `frontend/`, a package of its own: TypeScript and Lit 3, bundled by Vite into one file,
 tested with Vitest (happy-dom, and headless Chromium through Playwright), linted with ESLint and formatted with
 Prettier. The built file `custom_components/hot_water_tank_estimator/frontend/hot-water-tank-card.js` is committed,
-because HACS installs the repository's files as they are. It is 48 kB (17 kB gzipped). Change the source
+because HACS installs the repository's files as they are. It is 63 kB (21 kB gzipped). Change the source
 and the built file in the same commit.
 
-**Source.** `src/index.ts` is the bundle's entry and `src/card.ts` the element. The calculations are pure functions,
-apart from the rendering, so unit tests run them directly:
+**Source.** `src/index.ts` is the bundle's entry and lists the card in the card picker, `src/card.ts` is the card's
+element and `src/editor.ts` the visual editor's. The calculations are pure functions, apart from the rendering,
+so unit tests run them directly:
 
 | Folder or file | Holds |
 |---|---|
 | `src/types.ts` | the subscription's message, the card's options with their defaults, the parts of `hass` used |
-| `src/strings.ts` | every text of the card |
-| `src/lib/` | colours, the drawing's coordinates, formats in Home Assistant's units, and what the card shows when |
-| `src/view/` | the tank drawing (SVG without text), the full layout (HTML) and the styles |
-| `dev/` | the preview page, stand-ins for `ha-card` and `ha-icon`, and made-up messages; never bundled |
-| `test/` | happy-dom tests, `*.browser.test.ts` for positions, motion and fit in Chromium, `node/` for the release |
+| `src/strings.ts` | every text of the card and the editor |
+| `src/lib/config.ts` | the check of the configuration, with its errors, and the stub config |
+| `src/lib/editor.ts` | the editor's fields and what it writes into the configuration |
+| `src/lib/subscription.ts` | the subscription to the tank |
+| `src/lib/sample.ts` | the made-up values of a card without a device |
+| other files in `src/lib/` | colours, the drawing's coordinates, formats in Home Assistant's units, what the card shows when |
+| `src/view/` | the tank drawing (SVG without text), the full and compact layouts (HTML) and the styles |
+| `dev/` | the preview page, stand-ins for `ha-card`, `ha-icon` and `ha-form`, and made-up messages; never bundled |
+| `test/` | happy-dom tests with a mock connection, `*.browser.test.ts` for positions, motion, fit and keyboard in Chromium, `node/` for the release |
 
 **Preview.** `bun run dev` in `frontend/` opens `dev/index.html`: the card in every state, with controls for the
-heater, the pipes, the heating effect, the theme, the unit system, the width, the sensor height and the low limit.
-The controls are also query parameters, for example `?state=Heating+run&theme=dark&width=300`. "Almost empty" was
+layout, the heater, the pipes, the heating effect, the theme, the unit system, the width of a section, the sensor
+height and the low limit. The compact layout takes 3 or 6 columns of that width and 3 rows. The view `editor` shows
+the visual editor of both layouts beside its card, with a plain stand-in for Home Assistant's form. The controls are
+also query parameters, for example `?state=Heating+run&theme=dark&width=300`. "Almost empty" was
 last charged two days ago, so that the start time shows its weekday. The messages in
 `dev/mock-tank.ts` repeat the model's formulas for the layers and the message's rounding; the tests use them too, so
 change them with `model.py` and `websocket.py`.
+
+**Live data.** The card subscribes when it is in the page and has a device, and unsubscribes when it leaves the page
+or the device changes. It turns the connection's own renewal off (`resubscribe: false`): after a reconnect
+home-assistant-js-websocket subscribes once, does not report a failure to the subscriber and leaves that rejection
+unhandled. The card listens to the connection's `disconnected` and `ready` events instead. It drops the old
+unsubscribe function without calling it, because the new socket numbers its commands anew. A failed command is sent
+again after 5 s, for example while the integration is not set up after a restart (`unknown_command`), and after 60 s
+for `not_found` and `unauthorized`, which only a change in Home Assistant alters.
+
+**Home Assistant.** `hass` is set at every state change in the house; the card draws again only when its units,
+locale or connection are another object. More-info opens with the `hass-more-info` event, and the card calls no
+action. The editor wraps `ha-form`, because it converts the water colours between `#rrggbb` and the colour
+selector's list, hides the fields of the heater in the compact layout and leaves unchosen defaults out of the
+configuration. In the sections view the full layout takes 12 columns with its own height, at least 9 rows, so that a
+saved height of a compact card does not draw it over the next card; the compact layout takes 6 columns and 3 rows,
+at least 3 by 3.
 
 **Time.** Some of what the card shows changes without a message: the flow and the heat recovery end at a time of the
 message, and at midnight the bar's start time gets its weekday or date. One timer covers both: it wakes at least at

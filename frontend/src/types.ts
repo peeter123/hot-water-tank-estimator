@@ -34,6 +34,10 @@ export interface TankData {
 /** The message of the subscription: only `ok` has values. */
 export type TankMessage = TankData | { status: 'waiting' | 'not_loaded' };
 
+/** What the card shows: the subscription's message, or why the subscription gave no values. */
+export type CardMessage = TankMessage | { status: 'not_found' | 'unauthorized' };
+
+export type Layout = 'full' | 'compact';
 export type Heater = 'coil' | 'element';
 export type Pipes = 'straight' | 'bent';
 export type HeatingEffect = 'waves' | 'patches' | 'halo' | 'none';
@@ -47,6 +51,7 @@ export interface WaterColors {
 
 /** The options that change how the card draws, named as in the card's configuration. */
 export interface CardOptions {
+  layout: Layout;
   heater: Heater;
   pipes: Pipes;
   heating_effect: HeatingEffect;
@@ -55,6 +60,7 @@ export interface CardOptions {
 }
 
 export const DEFAULT_OPTIONS: CardOptions = {
+  layout: 'full',
   heater: 'coil',
   pipes: 'straight',
   heating_effect: 'waves',
@@ -62,8 +68,32 @@ export const DEFAULT_OPTIONS: CardOptions = {
   colors: { cold: '#039be5', medium: '#ffa726', hot: '#db4437' },
 };
 
-/** The parts of `hass` that decide units, number format and times. */
+/** The integration's domain: of the tank's device identifiers and of the subscription's command. */
+export const DOMAIN = 'hot_water_tank_estimator';
+
+/** The part of Home Assistant's WebSocket connection (home-assistant-js-websocket) that the subscription uses. */
+export interface ConnectionLike {
+  /** False while the socket is closed. */
+  connected?: boolean;
+  subscribeMessage(
+    callback: (message: CardMessage) => void,
+    message: { type: string; device_id: string },
+    options: { resubscribe: false },
+  ): Promise<() => unknown>;
+  addEventListener(type: 'ready' | 'disconnected', listener: () => void): void;
+  removeEventListener(type: 'ready' | 'disconnected', listener: () => void): void;
+}
+
+/** A device of the registry, as far as the card reads it. */
+export interface DeviceLike {
+  id: string;
+  identifiers?: readonly (readonly string[])[];
+}
+
+/** The parts of `hass` that decide units, number format and times, and where the tank's values come from. */
 export interface HassLike {
+  connection?: ConnectionLike;
+  devices?: Readonly<Record<string, DeviceLike>>;
   config?: { unit_system?: { temperature?: string; volume?: string }; time_zone?: string };
   locale?: { language?: string; number_format?: string; time_format?: string; time_zone?: string };
 }

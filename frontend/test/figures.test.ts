@@ -34,13 +34,13 @@ describe('Figures', () => {
     const card = await mount({ ...mockTank(), shower_minutes: 31, minutes_low: 25, minutes_high: 37 });
     // The range has a line of its own between the number and the label.
     expect(card.text('.minutes')).toBe('31 min 25–37 min Shower Left');
-    const lines = card.all('.minutes > div > *').map((line) => line.getAttribute('class')?.split(' ')[0] ?? null);
+    const lines = card.all('.minutes .content > *').map((line) => line.getAttribute('class')?.split(' ')[0] ?? null);
     expect(lines).toEqual(['big', 'range', null]);
   });
 
   test('No showers learned yet: no range', async () => {
     const card = await mount({ ...mockTank(), minutes_low: 31, minutes_high: 31 });
-    expect(card.text('.minutes span')).toBe('Shower Left');
+    expect(card.text('.minutes .content > span:last-child')).toBe('Shower Left');
     expect(card.all('.range')).toHaveLength(0);
   });
 

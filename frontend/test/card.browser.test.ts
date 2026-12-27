@@ -6,7 +6,7 @@ import { mockTank } from '../dev/mock-tank';
 import { message, STATES } from '../dev/states';
 import { ALARM_SHARE, WARNING_SHARE } from '../src/lib/colors';
 import { INNER_BOTTOM, INNER_TOP, TANK, yOfHeight } from '../src/lib/geometry';
-import type { CardOptions, TankMessage } from '../src/types';
+import type { CardMessage, CardOptions, TankMessage } from '../src/types';
 import { METRIC, mount, US, type Mounted } from './mount';
 
 const RUN = { run: 12, flow: 50, return: 42 } as const;
@@ -35,7 +35,7 @@ async function motion(value: 'reduce' | 'no-preference'): Promise<void> {
 }
 
 async function card(
-  data: TankMessage,
+  data: CardMessage,
   options: Partial<CardOptions> = {},
   width = 460,
   hass = METRIC,
@@ -331,7 +331,7 @@ describe('Low hot water warning', () => {
 /** Everything that holds text or an icon, and the drawing of the tank itself. */
 function parts(mounted: Mounted): { name: string; box: Box }[] {
   const selector =
-    '.label b, .label span, .coil-temperature, .row ha-icon, .row b, .big, .row div > span, ' +
+    '.label b, .label span, .coil-temperature, .row ha-icon, .row b, .big, .row .content > span, ' +
     '.row.status > div, .title > span, .legend > div, .bar, .reason, .outer, .arrow';
   return mounted.all(selector).map((element) => ({
     name: `${element.tagName}.${element.getAttribute('class') ?? ''} ${element.textContent.trim()}`,
@@ -353,7 +353,7 @@ function expectFit(mounted: Mounted, context: string): void {
       expect(overlap(part.box, other.box), `${context}: ${part.name} overlaps ${other.name}`).toBe(false);
     }
   }
-  for (const element of mounted.all('.card, .body, .tank, .info, .row > div, .title, .legend')) {
+  for (const element of mounted.all('.card, .body, .tank, .info, .row > div, .row .content, .title, .legend')) {
     expect(element.scrollWidth, `${context}: ${element.className} is wider than its place`).toBeLessThanOrEqual(
       element.clientWidth + 1,
     );
@@ -410,7 +410,7 @@ describe.each([300, 400, 600])('nothing overlaps or is cut off at %s px', (width
 describe('the range of the minutes', () => {
   test.each([300, 460])('lies between the number and "Shower Left" at %s px', async (width) => {
     const mounted = await card(mockTank(), {}, width);
-    const [big, range, label] = mounted.all('.minutes > div > *').map(box) as [Box, Box, Box];
+    const [big, range, label] = mounted.all('.minutes .content > *').map(box) as [Box, Box, Box];
     expect(range.top).toBeGreaterThanOrEqual(big.bottom - 0.5);
     expect(label.top).toBeGreaterThanOrEqual(range.bottom - 0.5);
   });

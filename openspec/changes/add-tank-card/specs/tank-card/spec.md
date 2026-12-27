@@ -70,7 +70,7 @@ values.
 
 ### Requirement: Colour options
 The card SHALL colour water by its temperature with three colours, for 15 C, 38 C and 60 C, and blend between them,
-from cold to medium through a yellow that follows the medium colour, so that lukewarm water is not brown or grey. The
+from cold to medium through a yellow for 25 C that follows the medium colour. The
 option `colors` SHALL set each of them (`cold`, `medium` and `hot`), also in the visual editor; a colour that is not set
 SHALL keep its default: blue, amber and red.
 
@@ -283,7 +283,7 @@ cold. From 0.1 kWh the full layout SHALL also give the amount in kWh as text.
 ### Requirement: Figures
 The full layout SHALL show the shower time remaining, the shower water remaining (mixed water) and the hot water
 remaining (tank water), with the same numbers as the entities. The compact layout SHALL show the tank and the shower
-time remaining only. Each figure SHALL have the icon of its entity in front.
+time remaining only. In the full layout each figure SHALL have the icon of its entity in front.
 Temperatures and volumes SHALL follow Home Assistant's unit system.
 
 #### Scenario: Same as the entities
@@ -302,7 +302,7 @@ Temperatures and volumes SHALL follow Home Assistant's unit system.
 
 #### Scenario: Compact layout
 - **WHEN** the layout is `compact`
-- **THEN** the card shows the tank and the shower minutes, and no heater, sensor marker, bar or other figures
+- **THEN** the card shows the tank and the shower minutes, and no heater, sensor marker, bar, icon or other figures
 
 #### Scenario: Icons
 - **WHEN** the full layout is shown during a heating run

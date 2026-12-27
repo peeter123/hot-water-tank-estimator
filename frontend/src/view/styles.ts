@@ -4,8 +4,48 @@ import { css, unsafeCSS } from 'lit';
 import { ALARM_COLOR, WARNING_COLOR } from '../lib/colors';
 
 export const cardStyles = css`
+  :host {
+    display: block;
+    height: 100%;
+  }
+  ha-card {
+    box-sizing: border-box;
+    height: 100%;
+  }
   .name {
     padding: 16px;
+  }
+
+  /* Figures and the sensor's label are buttons when an entity is behind them. */
+  button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  button.row {
+    width: 100%;
+    text-align: left;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--primary-color, #03a9f4);
+    outline-offset: 2px;
+  }
+  .marker-target {
+    position: absolute;
+    height: 24px;
+    margin-top: -12px;
+    cursor: pointer;
+  }
+  .sample-note {
+    margin-top: 6px;
+    text-align: right;
+    font-size: 12px;
+    color: var(--secondary-text-color);
   }
   .card {
     padding: 12px 16px;
@@ -45,6 +85,9 @@ export const cardStyles = css`
     text-align: right;
     line-height: 1.15em;
     white-space: nowrap;
+  }
+  button.label {
+    text-align: right;
   }
   .label b {
     display: block;
@@ -229,6 +272,7 @@ export const cardStyles = css`
 
   /* The figures and status texts. */
   .row {
+    align-items: start;
     display: grid;
     grid-template-columns: 22px minmax(0, 1fr);
     column-gap: 8px;
@@ -240,35 +284,41 @@ export const cardStyles = css`
     height: 22px;
     color: var(--secondary-text-color);
   }
+  .row .content {
+    display: block;
+    min-width: 0;
+  }
   .row b {
     display: block;
     font-weight: 500;
     font-size: 18px;
     line-height: 22px;
   }
-  .row span {
+  .row .content > span {
     display: block;
     color: var(--secondary-text-color);
   }
-  .row span.range {
+  .row .content > span.range {
     white-space: nowrap;
   }
   .row.minutes ha-icon {
     margin-top: 7px;
   }
-  .big {
+  .row .content > span.big {
+    color: var(--primary-text-color);
     font-size: 34px;
     line-height: 1.05;
     font-weight: 500;
+    white-space: nowrap;
   }
   .big small {
     font-size: 16px;
     font-weight: 400;
   }
-  .big.warning {
+  .row .content > span.big.warning {
     color: ${unsafeCSS(WARNING_COLOR)};
   }
-  .big.alarm {
+  .row .content > span.big.alarm {
     color: ${unsafeCSS(ALARM_COLOR)};
   }
   .statuses {
@@ -339,7 +389,7 @@ export const cardStyles = css`
       font-size: 13px;
       gap: 4px;
     }
-    .big {
+    .row .content > span.big {
       font-size: 28px;
     }
     .row {
@@ -351,6 +401,95 @@ export const cardStyles = css`
     }
     .row b {
       font-size: 16px;
+    }
+  }
+
+  /*
+   * The compact layout fills the height that the grid gives it: the tank beside the minutes, and above them on a
+   * narrow card.
+   */
+  .card.small {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 150px;
+    padding: 6px 4px;
+  }
+  .compact {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    justify-content: center;
+    gap: clamp(8px, 6cqi, 16px);
+    align-items: center;
+  }
+  .compact .drawing {
+    flex: 1 1 0;
+    align-self: stretch;
+    min-width: 0;
+    min-height: 0;
+  }
+  .compact:not(.without-data) .drawing {
+    flex: 0 1 auto;
+    height: 100%;
+    aspect-ratio: var(--shape);
+  }
+  .compact svg {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
+  .compact .row {
+    display: block;
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+    text-align: center;
+  }
+  .compact .row .content > span.big {
+    font-size: 28px;
+  }
+  .compact .reason {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .small .sample-note {
+    margin-top: 2px;
+    line-height: 1.2;
+  }
+
+  /* The content width of 3 columns is at most 109 px and of 6 columns at least 146 px. */
+  @container (max-width: 125px) {
+    .compact {
+      flex-direction: column;
+      gap: 4px;
+      text-align: center;
+    }
+    .compact .drawing,
+    .compact:not(.without-data) .drawing {
+      flex: 1 1 0;
+      align-self: stretch;
+      height: auto;
+      aspect-ratio: auto;
+    }
+    .compact .row {
+      font-size: 11px;
+    }
+    .compact .row .content > span.big {
+      font-size: 21px;
+    }
+    .compact .big small {
+      font-size: 12px;
+    }
+    .compact .reason {
+      flex: 0 0 auto;
+      font-size: 12px;
+      line-height: 1.2;
+    }
+    .small .sample-note {
+      text-align: center;
+      font-size: 11px;
     }
   }
 `;

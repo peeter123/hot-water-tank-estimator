@@ -29,8 +29,12 @@ export interface ViewBox {
   height: number;
 }
 
-/** The part of the drawing that is shown: bent pipes run further to the right. */
-export function viewBox(pipes: Pipes): ViewBox {
+/**
+ * The part of the drawing that is shown: bent pipes run further to the right. The compact layout has no sensor marker
+ * and no coil pipes outside the tank, so it is cut close to the wall and the pipes.
+ */
+export function viewBox(pipes: Pipes, compact = false): ViewBox {
+  if (compact) return { x: LEFT - 2, y: -6, width: pipes === 'bent' ? 188 : TANK.width + 4, height: 362 };
   return { x: LEFT - 11, y: -6, width: pipes === 'bent' ? 198 : 174, height: 362 };
 }
 

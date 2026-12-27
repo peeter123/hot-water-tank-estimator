@@ -85,17 +85,19 @@ Applies to every group:
 
 ## 4. Configuration, compact layout and live data
 
-- [ ] 4.1 Connect the card to the subscription and add the states without data. Verify: tests with a mock connection for
+- [x] 4.1 Connect the card to the subscription and add the states without data. Verify: tests with a mock connection for
   the scenarios of "States without data", a changed device, a card that leaves the page and closes its subscription,
   and a new attempt after `unknown_command` (design decision 5).
-- [ ] 4.2 Add the options, the visual editor, the picker entry, the stub config and the sample values. Verify: tests for
+- [x] 4.2 Add the options, the visual editor, the picker entry, the stub config and the sample values. Verify: tests for
   the scenarios of "Card configuration", "Visual editor", "Colour options" and "Loaded twice".
-- [ ] 4.3 Add the compact layout and the grid sizes. Verify: a test for "Compact layout" and a browser test at 3 and 6
+- [x] 4.3 Add the compact layout and the grid sizes. Verify: a test for "Compact layout" and a browser test at 3 and 6
   columns of the sections view.
-- [ ] 4.4 Add the more-info taps, also by keyboard. Verify: tests for the scenarios of "Read-only", and a test that the
+- [x] 4.4 Add the more-info taps, also by keyboard. Verify: tests for the scenarios of "Read-only", and a test that the
   card never calls an action.
-- [ ] 4.5 User review: show the compact layout and the editor on the preview page, and record the decision with its date
+- [x] 4.5 User review: show the compact layout and the editor on the preview page, and record the decision with its date
   here. Verify: the user approved them.
+  User decision on 2026-12-27: the compact layout without an icon, with the minutes below the tank on a narrow card; the
+  editor's fields and texts as shown, without a button that resets the colours.
 
 ## 5. Shipping the card with the integration
 
