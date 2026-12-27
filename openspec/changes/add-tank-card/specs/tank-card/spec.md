@@ -17,9 +17,10 @@ integration SHALL keep working when the frontend is not set up or the card's fil
 - **THEN** the card picker lists the card with a preview, and the dashboard resources are the same as before
 
 #### Scenario: Update
-- **WHEN** a new version with a changed card is installed and Home Assistant is restarted
+- **WHEN** a new version with a changed card is installed and Home Assistant has restarted
+  and finished starting
 - **THEN** the address of the card's file differs from the one before, so a page load gets the new card and not a cached
-  one
+  one, at the latest the second load when Home Assistant's frontend first serves the page from its own cache
 
 #### Scenario: Card file missing
 - **WHEN** the card's file is not in the integration folder

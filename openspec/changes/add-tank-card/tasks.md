@@ -101,14 +101,14 @@ Applies to every group:
 
 ## 5. Shipping the card with the integration
 
-- [ ] 5.1 Serve and load the file (design decision 4), with `http` and `frontend` in the manifest. Verify: tests that
+- [x] 5.1 Serve and load the file (design decision 4), with `http` and `frontend` in the manifest. Verify: tests that
   the file is served, that its address holds the fingerprint and changes with the content, that nothing is added without
   a frontend, that the dashboard resources stay unchanged, and "Card file missing";
   `python scripts/lint.py --hassfest` passes.
-- [ ] 5.2 Add the card to the README: what it shows, the options, why the bar is an estimate and when it restarts, the
+- [x] 5.2 Add the card to the README: what it shows, the options, why the bar is an estimate and when it restarts, the
   reload after an update, and the resource for cast dashboards. Verify: `tests/test_readme.py` checks that each option
   of the card is in the README.
-- [ ] 5.3 Raise the version from 0.3.0 to 0.4.0 in the manifest, `pyproject.toml` and the manifest test. Verify:
+- [x] 5.3 Raise the version from 0.3.0 to 0.4.0 in the manifest, `pyproject.toml` and the manifest test. Verify:
   `python scripts/lint.py --card --hassfest` passes.
 
 ## 6. Live installation
@@ -116,8 +116,9 @@ Applies to every group:
 Every step here needs the user's explicit authorization in the session.
 
 - [ ] 6.1 Deploy the integration folder and restart Home Assistant. Verify: the entry is loaded, the entities have their
-  values from before the restart, the log has no new errors, and the card is in the picker. Rollback: deploy the
-  previous version and restart.
+  values from before the restart, the log has no new errors, the page's source has the card's address with its
+  fingerprint, the card is in the picker after a reload, and the dashboard resources are unchanged. Rollback: deploy
+  the previous version and restart.
 - [ ] 6.2 Add the full card to the heating dashboard and the compact card to the overview, next to the existing tiles.
   Verify: the figures equal the entities, in light and dark theme on a desktop and a phone width. Record the places in
   `private/installation.md`. Rollback: remove the cards.

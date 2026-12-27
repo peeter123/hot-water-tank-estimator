@@ -26,6 +26,8 @@ It provides:
 - a shower detected binary sensor, a "Hot water ran out" button and an "Undo hot water ran out" button;
 - calibration diagnostics, the tank sensor temperature the model works from, and the shower timing sensors.
 
+It also brings a [dashboard card](#dashboard-card) that draws the tank.
+
 ## What it is for
 
 Typical uses: show on a dashboard whether there is enough hot water for another shower, see how many minutes of
@@ -442,6 +444,9 @@ go with it, and the stored model state and calibration are deleted. The source e
 touched. To remove the integration completely, then remove it in HACS (or delete the folder from
 `custom_components`) and restart Home Assistant.
 
+Remove the card from your dashboards as well, and the resource for
+[dashboards cast to a screen](#dashboards-cast-to-a-screen) if you added one.
+
 ## Limitations
 
 - The sensor height is entered by hand. A wrong value biases the estimate; the charge error sensors show it.
@@ -480,9 +485,120 @@ touched. To remove the integration completely, then remove it in HACS (or delete
   shower use its own flow, but the litres do not change with it.
 - The integration displays only. It does not warn or control the heater.
 
+## Dashboard card
+
+The integration brings its own dashboard card, "Hot Water Tank", which draws the tank. The integration serves and
+loads it itself, so there is no resource to add. Home Assistant loads the card once the first tank is added, and a
+page gets it when it is loaded. So reload the page after adding your first tank, and after each update and restart,
+once Home Assistant has finished starting. If the card is missing or still old, reload once more.
+
+### What the card shows
+
+The full layout shows:
+- the tank from the side: the hot water at the charged temperature, the layer between hot and cold water and the cold
+  water below it, with the temperatures at the top and the bottom;
+- the tank sensor at its height, with its reading. This is the only measured value of the drawing, the layers are the
+  estimate;
+- the heater, lit during a heating run, with the flow and return temperature when the integration has both sensors.
+  While heat comes in outside a run, it is lit dimly with "Heat Recovery";
+- heat that is not hot water yet, as a warmer zone above the heater and, from 0.1 kWh, as "Not Hot Yet";
+- water flowing out of the tank while a shower runs;
+- the shower time left, with the range for your lowest and highest shower flow when they differ, the shower water and
+  the hot water;
+- the bar "Estimated Heat Distribution": the heat left in the hot water, and the heat used since the time beside the
+  title, split into showers, other draws and standing loss, in kWh.
+
+The compact layout shows only the tank and the shower minutes. Tapping a figure or the sensor opens the details of
+its entity, and the card changes nothing. Temperatures and volumes follow Home Assistant's unit system. The card's
+text is in English. While there is no estimate, it shows an empty tank with the reason, and it recovers by itself.
+
+### Adding the card
+
+After adding your first tank, reload the page. Then open a dashboard, choose Edit dashboard and Add card, and search
+for "Hot Water Tank". If the card is not in the list, reload once more. The card takes your first tank, and the visual
+editor offers all the options. In YAML:
+
+```yaml
+type: custom:hot-water-tank-card
+device_id: 0123456789abcdef0123456789abcdef
+```
+
+The device ID is the last part of the address of the tank's device page. Without `device_id` the card shows sample
+values and says so. In a sections view the full layout takes 12 columns and the compact layout 6 columns and 3 rows
+(at least 3 by 3).
+
+### Card options
+
+| Option | Name in the editor | Values | Default | Meaning |
+|---|---|---|---|---|
+| `device_id` | Tank | the device of a tank | none | The tank to show. |
+| `layout` | Layout | `full`, `compact` | `full` | Compact shows the tank and the shower minutes. |
+| `heater` | Heater | `coil`, `element` | `coil` | Changes only the drawing. A heat pump boiler uses `coil`. |
+| `pipes` | Water Pipes | `straight`, `bent` | `straight` | The shape of the water pipes in the drawing. |
+| `heating_effect` | Heating Effect | `waves`, `patches`, `halo`, `none` | `waves` | How the warmth in the water is drawn during a heating run. |
+| `low_minutes` | Low Warning Below | 0-60 | 10 | Below this the shower minutes turn amber, and red below half of it. 0 turns the warning off. |
+| `colors` | Water Colours | `cold`, `medium`, `hot` | see below | The colours of the water, each as `#rrggbb` or `[red, green, blue]`. |
+
+The layout `compact` draws no heater, so the editor hides Heater and Heating Effect there. The colours stand for
+fixed temperatures, and the card blends between them:
+
+| Option | Default | Water at |
+|---|---|---|
+| `colors.cold` | `#039be5` (blue) | 15 C and below |
+| `colors.medium` | `#ffa726` (amber) | 38 C |
+| `colors.hot` | `#db4437` (red) | 60 C and above |
+
+Between blue and amber, water of about 25 C is a yellow that follows the medium colour.
+
+```yaml
+type: custom:hot-water-tank-card
+device_id: 0123456789abcdef0123456789abcdef
+layout: compact
+low_minutes: 15
+colors:
+  medium: "#ff9800"
+```
+
+To remove an own colour, delete its line under `colors` in the card's YAML. The visual editor has no button for it.
+
+### Why the bar is an estimate
+
+No sensor measures where the tank's heat went. The model works it out from the water meter, the shower detection and
+the parameters it learned (the other draws hot share and the loss coefficient). The corrections from the tank sensor
+and the heat added since the start time are not in these three amounts, so they do not add up exactly with the heat
+left, and the card shows no total. A newly learned parameter changes the figures of the whole period at once.
+
+The bar starts again when a heating run charges the tank, and also with "Hot water ran out", its undo and the
+`set_tank_state` action. The time beside the title is that start: with the weekday when it was on an earlier day,
+and with the date from 7 days on.
+
+### After an update
+
+Restart Home Assistant and reload the page when Home Assistant has finished starting: a page fetched before that has
+no card. The card's address changes with its content, so no cache has to be cleared. If an open tab or the app has no
+card or still shows the old one, reload once more: Home Assistant's frontend can serve the page from its own cache the
+first time.
+
+### Dashboards cast to a screen
+
+A dashboard cast to a screen (Google Cast) loads only dashboard resources, so the card needs one there. Under
+Settings, Dashboards, open the menu, choose Resources and add:
+
+| URL | Resource type |
+|---|---|
+| `/hot_water_tank_estimator/hot-water-tank-card.js?v=0.4.0` | JavaScript module |
+
+The part after `?` is free to choose, the integration's version is a handy value. It matters because this address
+has no fingerprint of its own: the file is served with a cache time of 31 days, so a browser or screen keeps the copy
+it has for an address it knows. After each update of the integration, change the value (for example to the new version)
+and reload the page or cast again. Otherwise the old card can stay in use for up to 31 days, also in your own browser
+when the old copy loads first. An address without `?v=` has nothing to change, so it keeps the old card for that long.
+Remove the resource when you no longer cast, and when you remove the integration.
+
 ## Dashboard example
 
-A section for a sections view, using only core cards. The entity IDs assume a tank named "Hot Water Tank", so
+A section for a sections view, using only core cards (the integration's own card is under
+[Dashboard card](#dashboard-card)). The entity IDs assume a tank named "Hot Water Tank", so
 change them to match your entry. `sensor.tank_temperature` stands for your own tank temperature sensor.
 
 ```yaml

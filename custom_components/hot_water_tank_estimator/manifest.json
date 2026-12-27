@@ -2,17 +2,20 @@
   "domain": "hot_water_tank_estimator",
   "name": "Hot Water Tank Estimator",
   "after_dependencies": [
+    "frontend",
     "recorder"
   ],
   "codeowners": [
     "@peeter123"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "http"
+  ],
   "documentation": "https://github.com/peeter123/hot-water-tank-estimator",
   "integration_type": "device",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/peeter123/hot-water-tank-estimator/issues",
   "requirements": [],
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

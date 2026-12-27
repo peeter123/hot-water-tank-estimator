@@ -8,6 +8,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
+from .card import async_setup_card
 from .const import DOMAIN, STORAGE_VERSION
 from .estimator import TankConfig, TankConfigEntry, TankEstimator, async_delete_issues
 from .services import async_setup_services
@@ -25,9 +26,10 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions and commands, which do not depend on a config entry."""
+    """Register the actions, commands and card, which do not depend on a config entry."""
     async_setup_services(hass)
     async_setup_websocket(hass)
+    await async_setup_card(hass)
     return True
 
 

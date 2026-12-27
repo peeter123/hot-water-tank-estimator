@@ -202,7 +202,8 @@ with a result, then one message at once and one after each change:
 - **A missing or unreadable file** logs one warning and the integration sets up without the card.
 - **Cast.** The Cast receiver loads only dashboard resources (frontend source, checked 2026-12-26). The README tells
   users to add the served URL as a resource for that. Loading the file twice is harmless, because the card defines its
-  element once.
+  element once. The copy that loads first stays in use, so the README also tells them to change the `?v=` of that
+  resource after an update.
 
 *Alternative:* add a dashboard resource automatically. Rejected (user decision 3): it edits a list the user owns and
 cannot work in YAML mode.

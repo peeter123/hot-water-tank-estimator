@@ -103,6 +103,18 @@ last charged two days ago, so that the start time shows its weekday. The message
 `dev/mock-tank.ts` repeat the model's formulas for the layers and the message's rounding; the tests use them too, so
 change them with `model.py` and `websocket.py`.
 
+**Serving and loading.** `card.py`, called from `async_setup`, serves the committed file at
+`/hot_water_tank_estimator/hot-water-tank-card.js` (`async_register_static_paths`; `http` is in the manifest's
+`dependencies`) and gives the frontend that address with `add_extra_js_url`. The dashboard resources are not touched.
+- The address is fixed, because users add it as a resource for cast dashboards, which load nothing else.
+- Core serves it with `Cache-Control: public, max-age=2678400` (31 days), so the frontend gets it with `?v=` and the
+  first 8 hex digits of the file's SHA-256, read in the executor at start-up.
+- The module is added when the frontend is set up (`async_when_setup`): at once, or when it follows. Without a
+  frontend nothing is added. `frontend` is in `after_dependencies`, so at start-up it comes first.
+- A file that cannot be read logs one warning, and the integration is set up without the card.
+- A changed card needs a restart of Home Assistant: the fingerprint is taken once.
+- The file may be loaded twice (the module and a resource): the first copy defines the element and stays in use.
+
 **Live data.** The card subscribes when it is in the page and has a device, and unsubscribes when it leaves the page
 or the device changes. It turns the connection's own renewal off (`resubscribe: false`): after a reconnect
 home-assistant-js-websocket subscribes once, does not report a failure to the subscriber and leaves that rejection
