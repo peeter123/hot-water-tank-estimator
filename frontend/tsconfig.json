@@ -21,6 +21,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test"],
+  "include": ["src", "test", "dev"],
   "exclude": ["test/node"]
 }

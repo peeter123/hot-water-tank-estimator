@@ -142,7 +142,7 @@ loss    = C * k * loss          kWh      (loss in K*h)
   was rejected as the measure: it does not reach 0 when the showers run cold.
 - **Scale.** The bar's full width is the heat left plus the three uses, so right after a charge it is all "left". In
   the plain balance that sum is what the last charge made usable. The corrections of the sensor bounds and heat added
-  since then make it approximate, so the title is "Estimated heat since the last charge" and no total is shown.
+  since then make it approximate, so the title is "Estimated Heat Distribution" and no total is shown.
 
 ### 3. The subscription
 
@@ -219,16 +219,20 @@ cannot work in YAML mode.
   the web server answers before this integration is set up, so the renewal can fail with `unknown_command`. The card
   then subscribes again every 5 s (a chosen value) while it is in the page, and shows the tank as not loaded meanwhile.
 - **Colours** follow the temperature on a fixed scale, so a tank charged to 45 C looks less hot than one at 60 C,
-  blended between three points and constant outside them:
+  blended between three points, through a yellow of the card's own, and constant outside them:
 
   | Option | Default | Temperature | Why |
   |---|---|---|---|
-  | `colors.cold` | `#039be5` | 10 C | cold supply water |
+  | `colors.cold` | `#039be5` | 15 C | cold supply water: pure blue up to here, so that it does not turn turquoise |
   | `colors.medium` | `#ffa726` | 38 C | the default shower mix temperature |
   | `colors.hot` | `#db4437` | 60 C | a common setting for hot water storage |
 
   The user approved the colours on 2026-12-26 and asked for the options. The temperatures are fixed: they give the
-  colours their meaning. The blend is in the OKLab colour space: a plain RGB blend of the blue and the amber is olive
+  colours their meaning. **Lukewarm water** (user decision 2026-12-27) is a clear yellow at 25 C, `#ffd54f` for the
+  default medium colour: straight from blue to amber, water of 25 to 35 C is grey-green or brown. The card derives the
+  yellow from the medium colour in OKLCH (lightness + 0.089, chroma x 0.94, hue + 21.6 degrees), so it follows a colour
+  of the user, and calculates it itself, because older browsers cannot. A light cream was rejected: water of 25 C
+  became nearly white. The blend is in the OKLab colour space: a plain RGB blend of the blue and the amber is olive
   green around 25 C, which a large mixed zone shows (compared in the draft review). Text never relies on colour alone.
   Contrast is checked in light and dark theme.
 - **Style** (user decision 2026-12-26): a flat cutaway that matches the author's hrv-ventilation-card, without 3D
@@ -261,7 +265,8 @@ cannot work in YAML mode.
   user review:
   - tank 126 wide and 268 high, ends rounded over 24, wall 9;
   - water pipes 12 thick, arrowhead twice as wide, straight pipes about 34 long outside the tank;
-  - coil wire 5 thick, four passes, 66 high in total; element rod 8.5 thick;
+  - coil wire 5 thick, four passes, 66 high in total; element rod 8.5 thick. The coil's pipes end in a straight cut, and
+    the glow stops there (user decision 2026-12-27);
   - on the left the top, sensor and bottom temperatures, on the right the coil's flow and return temperatures.
 - **Heater** (user decision 2026-12-26): `coil` is for a heater outside the tank that heats it through a coil, `element`
   for an electric element in the water. A heat pump boiler uses `coil`: its condenser may be wrapped around the tank
@@ -280,14 +285,21 @@ cannot work in YAML mode.
   - It is an option of the card and not of the integration, because it changes only the drawing. The configured sources
     do not tell the type reliably, so it is not detected.
 - **Heat recovery** (user decision 2026-12-26): while heat comes in outside a run, the heater is lit dimly (the medium
-  colour mixed 60 to 40 with the secondary text colour), with slow dashes in a coil and the text "Heat recovery"
+  colour mixed 60 to 40 with the secondary text colour), with slow dashes in a coil and the text "Heat Recovery"
   (`mdi:recycle`). It shows no flow and return temperature, because those belong to heating or cooling the house then,
   and no heating effect. The heat of cooling that a heat pump dumps into the tank is shown the same.
 - **Low warning** (user decision 2026-12-26): the shower minutes are amber below `low_minutes` and red below half of it,
   in both layouts. The default of 10 minutes is about one shower. The colours are the theme's warning and error colours,
   mixed with the text colour for contrast; the number itself says the same.
-- **Range of the minutes** (user decision 2026-12-26): the full layout adds "25-37 min" (with an en dash) after "shower
-  left", the minutes at the highest and the lowest flow of the last showers, when the two differ.
+- **Range of the minutes** (user decision 2026-12-26): the full layout adds "25-37 min" (with an en dash), the
+  minutes at the highest and the lowest flow of the last showers, when the two differ. It has a line of its own between
+  the number and "Shower Left" (user decision 2026-12-27).
+- **Start time of the bar** (user decision 2026-12-27): "Since 13:05" beside the title; with the weekday when it was on
+  an earlier calendar day, "Since Fri 13:05"; and from 7 days on with the date instead, "Since 18 Dec 13:05", because
+  the weekday is then ambiguous. Day and time follow Home Assistant's time zone and language settings. On a narrow
+  card it moves to a line below the title.
+- **Labels** are in title case (user decision 2026-12-27), such as "Shower Water" and "Not Hot Yet". Full sentences and
+  the texts for screen readers are not.
 - **Heating effect** (user decision 2026-12-26: all drafted versions, as an option):
 
   | Value | Drawing |
@@ -306,9 +318,9 @@ cannot work in YAML mode.
     water around it, so a comparison that says otherwise only shows that the drawn temperatures are an estimate.
   - Only position and opacity are animated, never a filter, so that phones and wall tablets keep up. The effect lies
     behind the heater and inside the tank's inner wall.
-- **Heat below the hot layer** is part of the layers (decision 1). From 0.1 kWh the full layout also says "+x.x kWh not
-  hot yet".
-- **Temperature labels** (user decision 2026-12-26): "top" and "bottom" with the drawn temperature there, always shown.
+- **Heat below the hot layer** is part of the layers (decision 1). From 0.1 kWh the full layout also says "+x.x kWh Not
+  Hot Yet".
+- **Temperature labels** (user decision 2026-12-26): "Top" and "Bottom" with the drawn temperature there, always shown.
   The top is at `t_ch` until the last litre, because the ramp stays inside the tank (decision 1), and then at the cold
   water temperature or that of the mixed zone. "Hot" and "cold" would be wrong names in those cases.
 - **The outlet pipe** has the colour of the water at the top of the tank, so it is cold at 0 L without heat below the
@@ -321,9 +333,11 @@ cannot work in YAML mode.
   sensor is close to them (20-80 % is allowed). The coil and the element leave a strip of 27 units free along the left
   wall, where the marker's dot sits (9 from the wall, radius 5), so they do not touch at any height. It shows its
   reading and is the only value drawn as measured. It can differ from the layer colour at that height, because the model
-  allows a tolerance and a margin. When unavailable, the marker is hollow without a value.
+  allows a tolerance and a margin. When unavailable, the marker is hollow and the label says
+  "N/A" in the font of the temperature (user decision 2026-12-27).
 - **Units** follow Home Assistant's unit system: C or F, L or US gallons. Energy is in kWh.
-- **Sizes in the sections view:** full 12 columns with automatic height, at least 6 columns; compact 6 columns and 3
+- **Sizes in the sections view:** full always 12 columns, with automatic height (user decision 2026-12-27: at 6
+  columns the tank and the figures are unreadable); compact 6 columns and 3
   rows, at least 3 columns. Compact shows the shower minutes and the same tank with its layers and pipes, without the
   heater, the sensor, the bar and the other texts, which would be too small to read.
 - Tapping a figure or the sensor marker opens the entity's more-info. The card calls no actions.
@@ -374,6 +388,10 @@ proposal.
   author's other cards are 116 and 167 kB.
 - [A browser tab left open keeps the old card after an update] → the message gets new fields only by addition within a
   minor version, and the README says to reload the page.
+- [The shower flow and "Heat Recovery" end by the clock of the device that shows the card] → accepted, as Home
+  Assistant's own timer countdown does the same. With a clock that is behind they last until the integration's next
+  message, at most about 5 minutes; with one that is far ahead they are not shown. The figures and layers are not
+  affected.
 - [Two repositories' worth of tooling to maintain] → the card's tools are separate from the Python checks.
 
 ## Migration Plan

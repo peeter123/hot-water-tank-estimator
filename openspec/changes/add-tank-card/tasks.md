@@ -65,19 +65,23 @@ Applies to every group:
 
 ## 3. Full layout
 
-- [ ] 3.1 Add a preview page with mock messages: just charged, half used, almost empty, heating run, heat recovery,
+- [x] 3.1 Add a preview page with mock messages: just charged, half used, almost empty, heating run, heat recovery,
   shower, heat below the hot layer, sensor unavailable, waiting and not loaded, with both heaters, both pipes and every
   heating effect, in light and dark theme. Verify: `bun run dev` shows each one.
-- [ ] 3.2 Draw the tank: layers, sensor marker, heat below the hot layer, both heaters and outlet, in the
+- [x] 3.2 Draw the tank: layers, sensor marker, heat below the hot layer, both heaters and outlet, in the
   style of the author's hrv-ventilation-card (design decisions 1 and 5). Verify: tests for the scenarios of "Heater
   drawing", "Heating effect", "Heat recovery", "Layers during a heating run", "Water pipes", "Tank layers", "Temperature
   labels", "Tank sensor marker", "Heat below the hot layer" and "Activity", with the browser tests covering positions
   and reduced motion.
-- [ ] 3.3 Add the figures and the status texts with their icons, and the bar. Verify: tests for the scenarios of
+- [x] 3.3 Add the figures and the status texts with their icons, and the bar. Verify: tests for the scenarios of
   "Figures" (without the compact one), "Low hot water warning" and "Estimated heat since the last charge", and a browser
   test that nothing overlaps or is cut off at 300, 400 and 600 px.
-- [ ] 3.4 User review: show the preview page's states to the user, with alternatives where the design leaves a choice,
+- [x] 3.4 User review: show the preview page's states to the user, with alternatives where the design leaves a choice,
   and record the decision with its date here. Verify: the user approved the look, and the tests match it.
+  User decisions on 2026-12-27 (details in design decision 5): the darker warning colours; the coil's temperatures above
+  and below its pipe ends, which are cut straight without a glow; "N/A" for an unavailable sensor; labels in title case;
+  the title "Estimated Heat Distribution"; the weekday in the start time; the range on its own line above "Shower Left";
+  a clear yellow for lukewarm water; and the full layout always at 12 columns.
 
 ## 4. Configuration, compact layout and live data
 

@@ -29,7 +29,7 @@ that always matches the integration's version.
            |..............|               Heating
            |..(coil)......|
     12 C   +--------------+ <-- cold
-    Estimated heat since the last charge
+    Estimated Heat Distribution      Since 13:05
     [ left ######## | showers ##### | other ## | loss # ]  kWh
   ```
 
@@ -70,7 +70,8 @@ All decided by the user on 2026-12-26. The reasons and the alternatives are in `
 4. The bar shows the heat left and the estimated heat use since the last charge.
 5. Heat below the hot layer is drawn as a mixed zone of one temperature above the heater, with its kWh as text.
 6. The option `heater` chooses the drawing: `coil` or `element`. A heat pump boiler uses `coil`.
-7. The cold, medium and hot colours are options. The defaults are blue at 10 C, amber at 38 C and red at 60 C.
+7. The cold, medium and hot colours are options. The defaults are blue at 15 C, amber at 38 C and red at 60 C,
+   with a yellow in between for lukewarm water.
 8. The coil shows the flow and return temperature as a gradient when they are known, else the medium colour.
 9. A flow runs through the coil during a heating run, and the option `heating_effect` chooses how the warmth in the
    water is shown: `waves` (the default), `patches`, `halo` or `none`.
@@ -79,7 +80,7 @@ All decided by the user on 2026-12-26. The reasons and the alternatives are in `
     heater, and there is no mark for 0 L.
 12. The bar uses the tank's colours, and the layers have no "estimate" label.
 13. During a heating run the water above the heater warms evenly in the drawing, and becomes hot water at the end.
-14. The heater is lit dimly, with "Heat recovery", while heat comes in outside a run.
+14. The heater is lit dimly, with "Heat Recovery", while heat comes in outside a run.
 15. The minutes show their range, and turn amber and red below a limit (`low_minutes`, 10 by default).
 
 ## Capabilities

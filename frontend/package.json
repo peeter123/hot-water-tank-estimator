@@ -9,6 +9,7 @@
     "node": "^22.13 || ^24 || >=26"
   },
   "scripts": {
+    "dev": "vite --open /dev/index.html",
     "build": "vite build",
     "release": "bun run check && bun run build && node scripts/check-release.mjs",
     "test": "vitest run",

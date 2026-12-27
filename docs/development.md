@@ -74,8 +74,38 @@ Findings come back with exit code 2, so the editing agent sees them and fixes th
 The card's source is in `frontend/`, a package of its own: TypeScript and Lit 3, bundled by Vite into one file,
 tested with Vitest (happy-dom, and headless Chromium through Playwright), linted with ESLint and formatted with
 Prettier. The built file `custom_components/hot_water_tank_estimator/frontend/hot-water-tank-card.js` is committed,
-because HACS installs the repository's files as they are. It is 21 kB (7.6 kB gzipped). Change the source
+because HACS installs the repository's files as they are. It is 48 kB (17 kB gzipped). Change the source
 and the built file in the same commit.
+
+**Source.** `src/index.ts` is the bundle's entry and `src/card.ts` the element. The calculations are pure functions,
+apart from the rendering, so unit tests run them directly:
+
+| Folder or file | Holds |
+|---|---|
+| `src/types.ts` | the subscription's message, the card's options with their defaults, the parts of `hass` used |
+| `src/strings.ts` | every text of the card |
+| `src/lib/` | colours, the drawing's coordinates, formats in Home Assistant's units, and what the card shows when |
+| `src/view/` | the tank drawing (SVG without text), the full layout (HTML) and the styles |
+| `dev/` | the preview page, stand-ins for `ha-card` and `ha-icon`, and made-up messages; never bundled |
+| `test/` | happy-dom tests, `*.browser.test.ts` for positions, motion and fit in Chromium, `node/` for the release |
+
+**Preview.** `bun run dev` in `frontend/` opens `dev/index.html`: the card in every state, with controls for the
+heater, the pipes, the heating effect, the theme, the unit system, the width, the sensor height and the low limit.
+The controls are also query parameters, for example `?state=Heating+run&theme=dark&width=300`. "Almost empty" was
+last charged two days ago, so that the start time shows its weekday. The messages in
+`dev/mock-tank.ts` repeat the model's formulas for the layers and the message's rounding; the tests use them too, so
+change them with `model.py` and `websocket.py`.
+
+**Time.** Some of what the card shows changes without a message: the flow and the heat recovery end at a time of the
+message, and at midnight the bar's start time gets its weekday or date. One timer covers both: it wakes at least at
+every full minute and draws again only when one of these happened. Calendar days, weekdays and times follow the time
+zone, language and time format of Home Assistant.
+
+**Colours.** The water colours are hex colours, so that the card can calculate its yellow for lukewarm water from the
+medium colour (`src/lib/colors.ts`); the blends between them are CSS colour mixes.
+
+**Drawing rules.** The ids inside a drawing are numbered per card. An animation changes only position (transform, or
+the offset of dashes) and opacity, never a filter, and stops when the browser asks for reduced motion.
 
 **Build.** It always runs in production mode, whatever `NODE_ENV` says: with `development`, Lit's larger development
 build would be bundled, and the comparison on the same PC would not notice. The bundle starts with Lit's full licence
@@ -93,6 +123,7 @@ bunx playwright install chromium    # the browser of the locked Playwright versi
 bun run check                       # types, lint, format and tests
 bun run test                        # the tests only (`bun test` is bun's own runner: do not use it)
 bun run format                      # apply Prettier
+bun run dev                         # the preview page
 bun run release                     # check, build, load the build and copy it to the integration
 ```
 

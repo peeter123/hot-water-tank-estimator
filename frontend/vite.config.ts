@@ -25,6 +25,8 @@ const moduleList = (): Plugin => ({
 // frontend/ folder with scripts/check-release.mjs; do not build into that folder directly.
 export default defineConfig({
   plugins: [moduleList()],
+  // Found up front, so that Vite does not reload the browser tests when it discovers them.
+  optimizeDeps: { include: ['lit', 'lit/directives/style-map.js'] },
   build: {
     outDir: 'build',
     lib: {

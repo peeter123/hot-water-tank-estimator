@@ -24,11 +24,11 @@ export default defineConfig(
     },
   },
   {
-    files: ['{src,test}/**/*.ts'],
+    files: ['{src,test,dev}/**/*.ts'],
     ...lit['flat/recommended'],
   },
   {
-    files: ['{src,test}/**/*.ts'],
+    files: ['{src,test,dev}/**/*.ts'],
     ...wc['flat/recommended'],
     languageOptions: { globals: globals.browser },
     settings: { wc: { elementBaseClasses: ['LitElement'] } },

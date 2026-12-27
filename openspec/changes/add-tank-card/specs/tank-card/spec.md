@@ -69,13 +69,18 @@ values.
   field shows Element again in the full layout
 
 ### Requirement: Colour options
-The card SHALL colour water by its temperature with three colours, for 10 C, 38 C and 60 C, and blend between them. The
+The card SHALL colour water by its temperature with three colours, for 15 C, 38 C and 60 C, and blend between them,
+from cold to medium through a yellow that follows the medium colour, so that lukewarm water is not brown or grey. The
 option `colors` SHALL set each of them (`cold`, `medium` and `hot`), also in the visual editor; a colour that is not set
 SHALL keep its default: blue, amber and red.
 
 #### Scenario: Own medium colour
 - **WHEN** the configuration sets only `colors.medium`
 - **THEN** water at 38 C has that colour, and water at 10 C and 60 C has the default blue and red
+
+#### Scenario: Lukewarm water
+- **WHEN** the colours are the defaults and water is at 25 C
+- **THEN** it is drawn in a clear yellow, and water up to 15 C in the default blue
 
 #### Scenario: Low charge
 - **WHEN** the tank is charged to 45 C
@@ -88,7 +93,7 @@ starts.
 
 #### Scenario: Heat pump heats the house and the tank
 - **WHEN** no run is active and the energy counter rose 5 minutes ago with "Count heat outside heating runs" on
-- **THEN** the heater is lit dimly, and the text says "Heat recovery"
+- **THEN** the heater is lit dimly, and the text says "Heat Recovery"
 
 #### Scenario: Recovery stops
 - **WHEN** the counter has not risen for 15 minutes
@@ -213,8 +218,8 @@ and not as a growing hot layer. The figures SHALL stay those of the entities.
 - **THEN** all water above the heater is drawn at the new charged temperature
 
 ### Requirement: Temperature labels
-The full layout SHALL show the drawn temperature at the top and at the bottom of the tank at all times, named "top" and
-"bottom".
+The full layout SHALL show the drawn temperature at the top and at the bottom of the tank at all times, named "Top" and
+"Bottom".
 
 #### Scenario: Almost empty
 - **WHEN** the cold fraction is 0.84, the usable fraction 0.85 and the charged temperature 57 C
@@ -250,7 +255,7 @@ on the tank SHALL be marked as measured.
 
 #### Scenario: Sensor unavailable
 - **WHEN** the tank sensor is unavailable
-- **THEN** the marker stays in its place, hollow and without a value, and the layers follow the running estimate
+- **THEN** the marker stays in its place, hollow and with "N/A" as its value, and the layers follow the running estimate
 
 ### Requirement: Heat below the hot layer
 Heat in the tank that is not hot water yet SHALL be drawn as one zone of even temperature from the heater up to where it
@@ -289,7 +294,7 @@ Temperatures and volumes SHALL follow Home Assistant's unit system.
 #### Scenario: Range of the minutes
 - **WHEN** the shower time remaining is 31 minutes, with 25 minutes at the highest and 37 at the lowest flow of the last
   showers
-- **THEN** the full layout also shows the range from 25 to 37 minutes
+- **THEN** the full layout also shows the range from 25 to 37 minutes, between the number and "Shower Left"
 
 #### Scenario: No showers learned yet
 - **WHEN** the low and the high minutes are equal
@@ -310,11 +315,20 @@ Temperatures and volumes SHALL follow Home Assistant's unit system.
 ### Requirement: Estimated heat since the last charge
 The full layout SHALL show a bar with the heat left in the hot water that can still be drawn and the estimated heat that
 left the tank since the last charge, split into showers, other draws and standing loss, each in kWh, with the start
-time. It SHALL be named an estimate and use the colours of the tank.
+time. The start time SHALL include the weekday when it was on an earlier day, and the date instead from 7 days on. The
+bar SHALL be named an estimate and use the colours of the tank.
 
 #### Scenario: Showers, taps and loss
 - **WHEN** since the last charge a 285 L tank lost 10 K to showers, 1 K to other draws and 1.2 K to standing loss
 - **THEN** the bar shows 3.3 kWh, 0.3 kWh and 0.4 kWh for them, with widths in proportion to the unrounded amounts
+
+#### Scenario: Charged on an earlier day
+- **WHEN** the last charge was on Friday 25 December at 13:05, and it is now Sunday 27 December
+- **THEN** the text beside the title is "Since Fri 13:05"
+
+#### Scenario: Charged more than a week ago
+- **WHEN** the last charge was on 18 December at 13:05, and it is now 27 December
+- **THEN** the text beside the title gives the date and the time, and no weekday
 
 #### Scenario: Heat left
 - **WHEN** 128.25 L of hot water remains at a charged temperature of 57 C, with cold water at 14 C
