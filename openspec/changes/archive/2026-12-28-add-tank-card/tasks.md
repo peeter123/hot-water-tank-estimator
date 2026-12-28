@@ -131,8 +131,9 @@ Every step here needs the user's explicit authorization in the session.
   current.
   User decision on 2026-12-28: the card replaces the tiles for hot water, shower water and shower time, which the user
   removed. Charge level, heat loss, shower flow and the chart stay.
-- [ ] 6.5 After the user has pushed the change, check the first GitHub run of the card's CI job, including the browser
+- [x] 6.5 After the user has pushed the change, check the first GitHub run of the card's CI job, including the browser
   tests, which run on Linux for the first time there. Verify: the job is green, with the date noted here.
+  Green on 2026-12-28 at a5f1f57, with the lint, hassfest and HACS jobs.
 
 ## 7. Fixes from the whole-change review
 
