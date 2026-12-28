@@ -44,10 +44,13 @@ None.
 
 ## Impact
 
-- **Integration:** only `manifest.json` changes. No Python code, entity, option, stored state or card changes.
+- **Integration:** only `manifest.json` and a comment in `quality_scale.yaml` change. No Python code, entity, option,
+  stored state or card changes.
 - **Tests:** `requirements_test.txt`, the imports in 8 test files, the pytest settings in `pyproject.toml`,
-  `tests/test_manifest.py`, and new guard tests.
+  `tests/test_manifest.py`, a comment in `tests/test_quality_scale.py`, and the new `tests/test_fixtures.py` and
+  `tests/test_lint.py`. `tests/conftest.py` is removed: the new test package does its work.
+- **Marketplace metadata:** the minimum version in `hacs.json`.
 - **Tools:** `scripts/lint.py` (the ruff pin), `scripts/hassfest_container.py` and `.github/workflows/validate.yml`.
-- **Docs:** `README.md`, `docs/development.md`, `AGENTS.md`, `openspec/config.yaml`, the comment in
-  `quality_scale.yaml` and `openspec/backlog.md` (three items done).
+- **Docs:** `README.md`, `docs/development.md`, `AGENTS.md`, `openspec/config.yaml` and
+  `openspec/backlog.md` (three items done).
 - **Live Home Assistant:** no change, so there is nothing to verify or roll back there. The installed 0.4.0 stays.

@@ -67,7 +67,8 @@ dashboard IDs of a real installation. Fixtures SHALL use made-up entity IDs.
 - **THEN** its entity IDs are replaced with made-up ones such as `sensor.tank_temperature` before it is committed
 
 #### Scenario: Unknown entity ID in a fixture
-- **WHEN** a fixture holds an entity ID that is not one of the made-up IDs listed in the tests
+- **WHEN** a JSON fixture holds an entity ID that is not one of the made-up IDs listed in the tests, among its entities
+  or, for the usual domains of a tank or heater, elsewhere in its text
 - **THEN** the test suite fails and names the fixture and the entity ID
 
 ### Requirement: Card in the download
