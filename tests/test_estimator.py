@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.hot_water_tank_estimator.const import DOMAIN
 from custom_components.hot_water_tank_estimator.estimator import TankEstimator

@@ -10,13 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
-from pytest_homeassistant_custom_component.components.recorder.common import (
-    async_wait_recording_done,
-)
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
 from custom_components.hot_water_tank_estimator.calibration import CLOSURE, SENSOR_START
 from custom_components.hot_water_tank_estimator.const import (
@@ -105,7 +100,6 @@ async def record_fixture(hass: HomeAssistant, freezer, name: str) -> datetime:
 async def test_setup_fit_from_the_recorder(
     recorder_mock: Recorder,
     hass: HomeAssistant,
-    enable_custom_integrations: None,
     freezer,
 ) -> None:
     """A new entry replays the week from the recorder: 7 samples and the parameters of the fit."""
@@ -153,7 +147,6 @@ async def test_setup_fit_from_the_recorder(
 async def test_not_enough_history_keeps_the_options(
     recorder_mock: Recorder,
     hass: HomeAssistant,
-    enable_custom_integrations: None,
     freezer,
 ) -> None:
     """With fewer than 5 closures the parameters fitted from closures stay at their options."""
@@ -172,7 +165,6 @@ async def test_not_enough_history_keeps_the_options(
 async def test_recalibrate_refits_but_keeps_locks_and_the_button_value(
     recorder_mock: Recorder,
     hass: HomeAssistant,
-    enable_custom_integrations: None,
     freezer,
 ) -> None:
     """A recalibrate keeps a locked share at its option and the usable fraction from the button."""
@@ -215,7 +207,6 @@ async def test_recalibrate_refits_but_keeps_locks_and_the_button_value(
 async def test_reading_the_recorder_converts_units(
     recorder_mock: Recorder,
     hass: HomeAssistant,
-    enable_custom_integrations: None,
     freezer,
 ) -> None:
     """Fahrenheit becomes Celsius, watt-hours kilowatt-hours; the meter keeps its unit."""

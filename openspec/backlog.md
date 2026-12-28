@@ -81,23 +81,6 @@ Added 2026-11-04 at the user's request, taken out of `add-tank-insights-and-cont
      them to the packaging spec's "Installable through HACS" requirement (a MODIFIED delta).
   3. Verify with `python scripts/lint.py --hassfest`, and after a push the HACS action no longer warns.
 
-## Move the test package and the ruff copy to the target Home Assistant tag
-
-Added 2026-11-26 at the user's request.
-
-- **Why.** `requirements_test.txt` pins `pytest-homeassistant-custom-component==0.13.375`. Its README says since
-  2026-11-03 that the package "is now broken", and 0.13.375 (2026-10-25) is its last release, pinning Home Assistant
-  2026.10.4. The test package now comes from core as `pytest-homeassistant`
-  (`packages/pytest-homeassistant` in home-assistant/core), with versions equal to Home Assistant's (2026.11.1 to
-  2026.11.3 and 2026.12.0b1 on PyPI on 2026-11-26).
-- **Test package.** Replace the pin with the `pytest-homeassistant` release equal to the target Home Assistant
-  version, and update the pin table in `docs/development.md`. Never install both packages together.
-- **ruff.** `pyproject.toml` copies core's ruff sections from the dev branch (fetched 2026-10-31, ruff 0.17.3). Copy
-  them at the target Home Assistant tag instead, with ruff at core's pin from `requirements_test_pre_commit.txt` at
-  that tag, and name the tag in the comment. Refresh both when the target tag moves.
-- **Unblocks.** "Manifest categories, after the next Home Assistant release" above waits for a test package that
-  targets 2026.11; `pytest-homeassistant` 2026.11.x is that package, so its steps can follow this item.
-
 ## Rewrite the README to the README style rules
 
 Added 2026-12-09 at the user's request. A restructure, so it starts with a keep, move or remove table for the user

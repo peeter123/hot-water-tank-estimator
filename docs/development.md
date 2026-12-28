@@ -47,7 +47,8 @@ image and on the same engine, with `scripts/hassfest_container.py`. That script 
 volume `hwte-hassfest`: the tag archive of the `homeassistant` version that `requirements_test.txt` installs (the tag
 the tests target, see the table below), and a venv of its own built from the frozen package set of the test
 requirements plus the extras hassfest needs at core's pins (installed as wheels only), so its dependencies never
-change the test environment. The volume is rebuilt when
+change the test environment. Core keeps hassfest's runner in a package of its own, `packages/hassfest`, which is not on
+PyPI, so hassfest runs with that folder of the downloaded core on `PYTHONPATH`. The volume is rebuilt when
 `requirements_test.txt` changes (about a minute); later runs only validate. The stamp covers `requirements_test.txt`,
 `scripts/hassfest_container.py` and the image's Python, so a change to any of them rebuilds it;
 `docker volume rm hwte-hassfest` resets it by hand.
@@ -227,12 +228,13 @@ them.
 
 ## Tool versions
 
-The tool versions and the ruff rules are Home Assistant core's, so the integration is held to the same standard as
-core integrations:
+The test package, the tool versions and the ruff rules are Home Assistant core's, so the integration is held to the
+same standard as core integrations. The test package, the ruff rules and hassfest follow one Home Assistant tag,
+2026.12.3:
 
 | Tool | Version | Source |
 |---|---|---|
-| ruff | 0.17.3 | core `requirements_test_pre_commit.txt` (dev branch, 2026-10-31) |
+| ruff | 0.17.5 | core `requirements_test_pre_commit.txt` (tag 2026.12.3) |
 | codespell | 2.4.3 | same |
 | yamllint | 1.38.0 | same |
 | Python | 3.14.2 or later | core `pyproject.toml` `requires-python` |
@@ -244,18 +246,20 @@ core integrations:
 | `oven-sh/setup-bun` | SHA of v2.2.0 | latest release on 2026-12-27 |
 | `astral-sh/setup-uv` | SHA of v10.3.3 | its README's pin |
 | `home-assistant/actions/hassfest`, `hacs/action` | `master`, `main` | documented without release tags |
-| pytest-homeassistant-custom-component | 0.13.375 | `requirements_test.txt`; targets Home Assistant 2026.10.4 |
-| habluetooth | 7.1.2 | `requirements_test.txt`; Home Assistant 2026.10.4 `package_constraints.txt` |
+| `pytest-homeassistant[bluetooth]` | 2026.12.3 | `requirements_test.txt`; its version is Home Assistant's |
 
-- The test package does not carry Home Assistant's habluetooth pin, so the newest release would be installed;
-  habluetooth 10.0.1 has no `habluetooth.util.recover_adapter`, which the test package's bluetooth fixture patches,
-  and every test fails in its set-up. The pin follows the target Home Assistant version: when the test package is
-  replaced, update it, or remove it if it is no longer needed.
+- The `bluetooth` extra of the test package pins habluetooth to Home Assistant's own version. The extra is needed:
+  without it the newest habluetooth is installed, which can lack what the test package's bluetooth fixture patches,
+  and then every test fails in its set-up.
 - `.python-version` (3.14) makes `uv run` pick a Python that Home Assistant supports, not the newest installed one.
 - The ruff `[tool.ruff.lint]` section in `pyproject.toml` is a copy of core's: selected and ignored rules, banned
-  APIs, isort settings, mccabe complexity 25 and the Google docstring convention. Only paths are adapted:
-  first-party `custom_components`, and `scripts/*` may print.
-- When the ruff pin changes, copy core's section again at that version and update this table.
+  APIs, import aliases, isort settings, mccabe complexity 25 and the Google docstring convention. Only paths are
+  adapted: first-party `custom_components`, and `scripts/*` may print.
+- The test package, the ruff rules and hassfest move together to one Home Assistant tag. Change the version in
+  `requirements_test.txt` (hassfest follows it), copy core's ruff section at that tag, take the ruff, codespell and
+  yamllint pins from its `requirements_test_pre_commit.txt`, copy the rule names of `ALL_RULES` in its
+  `script/hassfest/quality_scale.py` to `HASSFEST_RULES` in `tests/test_quality_scale.py`, update this table and run
+  `python scripts/lint.py --hassfest`.
 - Core bans `voluptuous` in favour of `probatio` and the old `config_validation` helpers it replaces, so config and
   options flow schemas use `probatio`.
 
@@ -359,7 +363,9 @@ device per entry, so only the rules about devices appearing or disappearing at r
 
 ## Tests
 
-- pytest with `pytest-homeassistant-custom-component` and `asyncio_mode = auto`.
+- pytest with `pytest-homeassistant` and `asyncio_mode = auto`. As the package's README asks, `pyproject.toml` also
+  sets `-p no:respx`, so that Home Assistant installs its httpx alias first, and
+  `asyncio_default_fixture_loop_scope = "function"`.
 - A test named after a spec scenario checks that scenario's numbers.
 - Fixtures in `tests/fixtures/` come from `scripts/anonymise.py`: made-up entity IDs and only the roles the model
   uses. No real entity ID, hostname or serial enters the repository; the real ones stay in the git-ignored
@@ -384,7 +390,7 @@ device per entry, so only the rules about devices appearing or disappearing at r
 - Home Assistant tests share `tests/common.py`: made-up source entity IDs, entry options, and a `Rig` that changes
   the sources and feeds the same inputs to a reference `TankModel` to compare the entities with. `TID251` (banned
   `tests` import) is ignored under `tests/` for these relative imports. A test with the recorder asks for
-  `recorder_mock` before `hass`, and for `enable_custom_integrations` itself (`tests/conftest.py` explains why);
+  `recorder_mock` before `hass`.
   `tests/test_calibration_runtime.py` writes a fixture into the recorder at its own times with `freezer`.
 - `tests/test_calibration.py` has a test per calibration scenario, named after it, and the closure rules: the
   exclusions, the counter lag, the in-run draws. A model with known parameters generates a month of history and the

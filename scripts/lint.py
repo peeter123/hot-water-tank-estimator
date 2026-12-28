@@ -30,8 +30,8 @@ import sys
 
 import md_format  # scripts/md_format.py (scripts/ is sys.path[0] for this script)
 
-# Home Assistant core pins (requirements_test_pre_commit.txt, dev branch, 2026-10-31).
-RUFF_VERSION = "0.17.3"
+# Home Assistant core pins (requirements_test_pre_commit.txt at the tag 2026.12.3).
+RUFF_VERSION = "0.17.5"
 CODESPELL_VERSION = "2.4.3"
 YAMLLINT_VERSION = "1.38.0"
 

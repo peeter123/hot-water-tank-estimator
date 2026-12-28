@@ -36,7 +36,7 @@ context: |
   per-group commit in the implementation workflow below, which never extends to pushing.
 
   Development rules: docs/development.md (created by the first change's group 1) holds the architecture rules and
-  the pinned tools (ruff and pytest-homeassistant-custom-component versions, run by scripts/lint.py, which also
+  the pinned tools (ruff and pytest-homeassistant versions, run by scripts/lint.py, which also
   checks Markdown line length, line endings and final newline). They apply to every file a change creates or edits.
   Plain text only in names, labels and UI strings: no emoji.
 

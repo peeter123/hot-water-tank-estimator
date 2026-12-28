@@ -12,7 +12,7 @@ QUALITY_SCALE = (
 )
 
 # Copy of the rule names in ALL_RULES of Home Assistant core's script/hassfest/quality_scale.py
-# (dev branch, copied 2026-10-31). hassfest does not validate this file for custom integrations.
+# (tag 2026.12.3). hassfest does not validate this file for custom integrations.
 HASSFEST_RULES = {
     "action-setup",
     "appropriate-polling",

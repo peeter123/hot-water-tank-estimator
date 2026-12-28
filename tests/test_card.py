@@ -7,7 +7,7 @@ import threading
 from typing import Any
 
 import pytest
-from pytest_homeassistant_custom_component.common import mock_component
+from pytest_homeassistant.common import mock_component
 
 from custom_components.hot_water_tank_estimator import card
 from custom_components.hot_water_tank_estimator.const import DOMAIN

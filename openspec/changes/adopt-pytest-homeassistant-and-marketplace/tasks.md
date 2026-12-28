@@ -10,17 +10,18 @@ Applies to every group:
 
 ## 1. Test package, ruff and hassfest at Home Assistant 2026.12.3
 
-- [ ] 1.1 Replace both pins in `requirements_test.txt` with `pytest-homeassistant[bluetooth]==2026.12.3` (design
-  decision 1), rename the imports in `tests/` and set the two pytest options in `pyproject.toml`. Verify: the whole
-  test suite passes, the warning about `asyncio_default_fixture_loop_scope` is gone, and `git grep
+- [x] 1.1 Replace both pins in `requirements_test.txt` with `pytest-homeassistant[bluetooth]==2026.12.3` (design
+  decision 1), rename the imports in `tests/` and set the two pytest options in `pyproject.toml`.
+  Remove `tests/conftest.py` and the requests for `enable_custom_integrations`. Verify: the whole test suite
+  passes, the warning about `asyncio_default_fixture_loop_scope` is gone, and `git grep
   pytest_homeassistant_custom_component` finds nothing outside `openspec/changes/archive/` and this change.
-- [ ] 1.2 Move ruff to 0.17.5 in `scripts/lint.py` and `required-version`, and copy core's rules at the tag 2026.12.3
+- [x] 1.2 Move ruff to 0.17.5 in `scripts/lint.py` and `required-version`, and copy core's rules at the tag 2026.12.3
   with the import aliases (design decision 2). Name the tag in the comments of both files. Verify: `ruff check` and
   `ruff format --check` pass, and a comparison with core's file at the tag shows only the adapted paths and targets.
-- [ ] 1.3 Make `scripts/hassfest_container.py` find core's hassfest package (design decision 3). Verify: `python
+- [x] 1.3 Make `scripts/hassfest_container.py` find core's hassfest package (design decision 3). Verify: `python
   scripts/lint.py --hassfest` rebuilds the volume, prints `homeassistant 2026.12.3` and reports 0 invalid
   integrations; a second run does not rebuild.
-- [ ] 1.4 Update the docs: the tool table, its notes on habluetooth and on when to refresh the rules, "hassfest" and
+- [x] 1.4 Update the docs: the tool table, its notes on habluetooth and on when to refresh the rules, "hassfest" and
   "Tests" in `docs/development.md`, the test package's name in `AGENTS.md` and `openspec/config.yaml`. Remove the
   backlog item "Move the test package and the ruff copy to the target Home Assistant tag". Verify: `git grep` finds no
   `0.17.3`, `0.13.375`, `2026.10.4` or `pytest-homeassistant-custom-component` in these files, apart from the backlog

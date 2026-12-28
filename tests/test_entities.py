@@ -3,10 +3,7 @@
 from datetime import datetime, timedelta
 
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.hot_water_tank_estimator.const import (
     CONF_AMBIENT_SENSOR,

@@ -3,10 +3,14 @@
 
 Usage: hassfest_container.py SRC_DIR STATE_DIR. Not meant to be run by hand.
 
-STATE_DIR is a volume. On the first run, and when requirements_test.txt changed, it gets Home Assistant core at the
-tag of the `homeassistant` version in the test requirements, and a venv for hassfest: the frozen package set of the
-test requirements (wheels proven to install here) plus the extras hassfest needs at core's pins, installed as wheels
-only. Later runs only validate. Standard library only (the image has no git: core comes as a tag archive).
+STATE_DIR is a volume. On the first run, and when requirements_test.txt, this script or the image's Python changed, it
+gets Home Assistant core at the tag of the `homeassistant` version in the test requirements, and a venv for hassfest:
+the frozen package set of the test requirements (wheels proven to install here) plus the extras hassfest needs at core's
+pins, installed as wheels only. Later runs only validate. Standard library only (the image has no git: core comes as a
+tag archive).
+
+Core keeps hassfest's runner in packages/hassfest, which script.hassfest imports. The package is not on PyPI
+and the venv does not install it, so hassfest runs with that folder on PYTHONPATH.
 """
 
 import hashlib
@@ -157,10 +161,12 @@ def validate() -> int:
     env_path = f"{state / 'venv' / 'bin'}:/usr/local/bin:/usr/bin:/bin"  # hassfest runs ruff from PATH
     integration = src / "custom_components" / "hot_water_tank_estimator"
     hassfest = [str(state / "venv" / "bin" / "python"), "-m", "script.hassfest"]
+    core = state / "core"
+    packages = str(core / "packages" / "hassfest")  # see the module docstring
     return subprocess.run(
         [*hassfest, "--action", "validate", "--integration-path", str(integration)],
-        cwd=state / "core",
-        env={"PATH": env_path, "HOME": "/tmp"},  # noqa: S108
+        cwd=core,
+        env={"PATH": env_path, "HOME": "/tmp", "PYTHONPATH": packages},  # noqa: S108
         check=False,
     ).returncode
 

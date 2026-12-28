@@ -36,7 +36,10 @@ It is the newest stable release (2026-12-19), so older than 3 days, and pins `ho
 
 The pytest settings follow the package's README: `addopts = "-p no:respx"`, so that Home Assistant installs its httpx
 alias first, and `asyncio_default_fixture_loop_scope = "function"`, which also ends a deprecation warning.
-`tests/conftest.py` stays: its order of the recorder and `hass` is still needed.
+`tests/conftest.py` goes, and so do the requests for
+`enable_custom_integrations` in the tests: the `hass` fixture of the new package enables custom integrations itself
+(corrected on 2026-12-28 after the review of group 1, whose run without the file passed all 750 tests). A test with the
+recorder still asks for `recorder_mock` before `hass`.
 
 ### 2. Copy the ruff rules at the tag
 
