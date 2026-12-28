@@ -1,6 +1,7 @@
 """Tests for the data of the tank card: the WebSocket command `subscribe_tank`."""
 
 from datetime import datetime, timedelta
+import logging
 from typing import Any
 from unittest.mock import patch
 
@@ -256,6 +257,7 @@ async def test_user_without_permission(
     hass_admin_user: Any,
     hass_storage: dict[str, Any],
     allowed: bool,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Only a user who may read "Hot water remaining" gets the values."""
     set_sources(hass)
@@ -273,6 +275,8 @@ async def test_user_without_permission(
     assert result["success"] is allowed
     if not allowed:
         assert result["error"]["code"] == "unauthorized"
+    # The card asks again every minute, so a refusal must not be logged as an error.
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 async def test_unknown_device_and_device_of_another_integration(

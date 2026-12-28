@@ -1,7 +1,7 @@
 // The drawing of the tank: a flat cutaway with its pipes, water, heating effect, heater and sensor marker. It has no
 // text; the temperatures are HTML beside it. An animation changes only position and opacity.
 import { svg, type SVGTemplateResult } from 'lit';
-import { IDLE_COLOR, recoveryColor, tint, waterColor } from '../lib/colors';
+import { COLOR_STOPS, tint, waterColor, waterStops } from '../lib/colors';
 import {
   heaterShape,
   INNER_BOTTOM,
@@ -62,18 +62,19 @@ function heater(state: HeaterState, shape: HeaterShape, color: string, options: 
       ${stroke(shape, 'edge', '#fff', width + 3)}${stroke(shape, 'wire', color, width)}
       ${coil ? stroke(shape, 'run', '#fff', 2) : ''}`;
   } else if (state === 'recovery') {
-    const dim = recoveryColor(options.colors);
+    const dim = 'var(--hwt-recovery)';
     wire = svg`${stroke(shape, 'halo-outer', dim, width + 11, 0.22)}${stroke(shape, 'edge', '#fff', width + 4)}
       ${stroke(shape, 'wire', dim, width)}${coil ? stroke(shape, 'run slow', '#fff', 2) : ''}`;
   } else {
     wire = svg`${stroke(shape, 'edge', 'var(--card-background-color, #fff)', width + 2.5, 0.55)}
-      ${stroke(shape, 'wire', IDLE_COLOR, width)}`;
+      ${stroke(shape, 'wire', 'var(--hwt-idle)', width)}`;
   }
-  return svg`<g class="heater ${options.heater}" data-state=${state}>${wire}${coil ? '' : box(shape)}</g>`;
+  // The medium colour is for the dimmed colour of heat recovery, which the styles mix.
+  return svg`<g class="heater ${options.heater}" data-state=${state} style="--hwt-medium: ${options.colors.medium}">${wire}${coil ? '' : box(shape)}</g>`;
 }
 
 /** The warmth in the water during a heating run, rising from the heater. */
-function effect(id: string, data: TankData, options: CardOptions, shape: HeaterShape, color: string) {
+function effect(id: string, data: TankData, options: CardOptions, shape: HeaterShape, warmth: number) {
   const kind = options.heating_effect;
   if (kind === 'none') return '';
   const width = shape.right - shape.left;
@@ -96,9 +97,10 @@ function effect(id: string, data: TankData, options: CardOptions, shape: HeaterS
         cx=${at(share)} cy=${shape.top + (i % 2) * 6} rx="24" ry="17" fill="url(#${id}-tint)" />`,
     );
   }
+  const light = tint(warmth, options.colors);
   return svg`<radialGradient id="${id}-tint">
-      <stop offset="0" stop-color=${tint(color)} stop-opacity="0.9" />
-      <stop offset="1" stop-color=${tint(color)} stop-opacity="0" />
+      <stop offset="0" stop-color=${light} stop-opacity="0.9" />
+      <stop offset="1" stop-color=${light} stop-opacity="0" />
     </radialGradient>
     <g class="effect ${kind}" data-end=${rise.end} data-travel=${rise.travel} clip-path="url(#${id}-inside)">
       ${marks}
@@ -133,13 +135,12 @@ export function tankDrawing(
   const gradient = coilHasTemperatures(data, options);
   const flow = data.flow ?? 0;
   const color = gradient ? `url(#${id}-coil)` : colors.medium;
-  const warmth = gradient ? waterColor(flow, colors) : colors.medium;
+  // The temperature whose colour the warmth has: without the coil's temperatures, the medium colour's.
+  const warmth = gradient ? flow : COLOR_STOPS.medium;
   return svg`<svg viewBox="${view.x} ${view.y} ${view.width} ${view.height}" role="img" aria-label=${label}>
     <defs>
       <linearGradient id="${id}-water" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1=${INNER_BOTTOM} y2=${INNER_TOP}>
-        ${profile.map(
-          (value, i) => svg`<stop offset=${i / (profile.length - 1)} stop-color=${waterColor(value, colors)} />`,
-        )}
+        ${waterStops(profile, colors).map(({ offset, color }) => svg`<stop offset=${offset} stop-color=${color} />`)}
       </linearGradient>
       <clipPath id="${id}-inside"><path d=${INNER_PATH} /></clipPath>
       ${

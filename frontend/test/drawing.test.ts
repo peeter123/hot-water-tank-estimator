@@ -52,7 +52,11 @@ describe('The water gradient', () => {
     expect(Number(gradient.getAttribute('y1'))).toBe(yOfHeight(0));
     expect(Number(gradient.getAttribute('y2'))).toBe(yOfHeight(1));
     const offsets = card.all('linearGradient[id$="-water"] stop').map((stop) => Number(stop.getAttribute('offset')));
-    expect(offsets).toEqual(message.layers.profile.map((_value, i) => i / 80));
+    const samples = message.layers.profile.map((_value, i) => i / 80);
+    // The steps between two colours have more stops in between.
+    expect(offsets).toEqual(expect.arrayContaining(samples));
+    expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
+    expect([offsets[0], offsets.at(-1)]).toEqual([0, 1]);
     expect(card.one('.water').getAttribute('fill')).toBe(`url(#${gradient.id})`);
   });
 });
@@ -122,7 +126,9 @@ describe('Heat recovery', () => {
   test('Heat pump heats the house and the tank: the heater is lit dimly and the text says so', async () => {
     const card = await mount({ ...mockTank({ flow: 30, return: 25 }), recovery_until: inMinutes(10) });
     expect(state(card)).toBe('recovery');
-    expect(wire(card)).toBe('color-mix(in oklab, #ffa726 60%, var(--secondary-text-color))');
+    // The styles mix the colour from the medium colour.
+    expect(wire(card)).toBe('var(--hwt-recovery)');
+    expect(card.one('.heater').getAttribute('style')).toBe('--hwt-medium: #ffa726');
     expect(card.all('.heater .run.slow')).toHaveLength(1);
     expect(card.text('.status.recovery')).toBe('Heat Recovery');
     expect(card.one('.status.recovery ha-icon')).toHaveProperty('icon', 'mdi:recycle');

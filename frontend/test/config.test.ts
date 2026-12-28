@@ -166,7 +166,7 @@ describe('Colour options', () => {
 
   test('Low charge: the hot layer at 45 C has a colour between the medium and the hot colour', async () => {
     const card = await shown({}, mockTank({ charged: 45 }));
-    expect(water(card, 1)).toBe('color-mix(in oklab, #db4437 31.8%, #ffa726)');
+    expect(water(card, 1)).toBe('#f58a30');
   });
 });
 

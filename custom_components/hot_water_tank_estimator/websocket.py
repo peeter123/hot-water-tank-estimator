@@ -14,7 +14,6 @@ from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
@@ -157,7 +156,9 @@ def websocket_subscribe_tank(
         permissions.access_all_entities(POLICY_READ)
         or (entity_id and permissions.check_entity(entity_id, POLICY_READ))
     ):
-        raise Unauthorized(entity_id=entity_id)
+        # Not raised: core logs that as an error, and the card asks again every minute.
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
 
     entry_id = entry.entry_id
     sent: dict[str, Any] | None = None

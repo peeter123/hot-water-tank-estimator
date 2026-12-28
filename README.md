@@ -487,10 +487,14 @@ Remove the card from your dashboards as well, and the resource for
 
 ## Dashboard card
 
+![The tank card half used in light, heating in dark, and in the compact layout](docs/images/card.png)
+
 The integration brings its own dashboard card, "Hot Water Tank", which draws the tank. The integration serves and
 loads it itself, so there is no resource to add. Home Assistant loads the card once the first tank is added, and a
 page gets it when it is loaded. So reload the page after adding your first tank, and after each update and restart,
 once Home Assistant has finished starting. If the card is missing or still old, reload once more.
+
+The card needs Chrome or Edge 105, Firefox 110, or Safari 16.0 (on iPhone and iPad: iOS 16.0) or newer.
 
 ### What the card shows
 
@@ -717,7 +721,8 @@ actions:
 
 ## Development
 
-See [docs/development.md](docs/development.md). `python scripts/lint.py` runs all checks with pinned tools.
+See [docs/development.md](docs/development.md). `python scripts/lint.py` runs all checks with pinned tools, and with
+`--card` also the checks and the build of the dashboard card, which need bun and Node.js.
 
 ## License
 

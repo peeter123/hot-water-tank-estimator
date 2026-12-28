@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import icons from '../../custom_components/hot_water_tank_estimator/icons.json';
 import { mockTank } from '../dev/mock-tank';
-import { ALARM_SHARE, LOSS_COLOR, WARNING_SHARE, waterColor } from '../src/lib/colors';
+import { ALARM_SHARE, WARNING_SHARE, waterColor } from '../src/lib/colors';
 import { clockTime, volume } from '../src/lib/format';
 import { barSegments, lowWarning } from '../src/lib/state';
 import { DEFAULT_OPTIONS, type HassLike, type TankData } from '../src/types';
@@ -13,7 +13,7 @@ const icon = (card: Mounted, row: string): unknown => Reflect.get(card.one(`${ro
 const legend = (card: Mounted, part: string): string | null => card.text(`.legend .${part}`);
 const width = (card: Mounted, part: string): number => parseFloat(card.one(`.segment.${part}`).style.width);
 
-/** The background of a part of the bar, from its style attribute: happy-dom does not parse colour mixes. */
+/** The background of a part of the bar, from its style attribute, as written. */
 const colour = (card: Mounted, part: string): string | undefined =>
   /background:\s*([^;]+)/.exec(card.one(`.segment.${part}`).getAttribute('style') ?? '')?.[1];
 
@@ -149,7 +149,7 @@ describe('Estimated heat since the last charge', () => {
     expect(colour(card, 'left')).toBe(waterColor(57, colors));
     expect(colour(card, 'showers')).toBe(colors.medium);
     expect(colour(card, 'other')).toBe(waterColor(14, colors));
-    expect(colour(card, 'loss')).toBe(LOSS_COLOR);
+    expect(colour(card, 'loss')).toBe('var(--hwt-loss)');
   });
 
   test('Charged on an earlier day: Friday 25 December seen on Sunday is "Since Fri 13:05"', async () => {

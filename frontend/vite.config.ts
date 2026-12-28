@@ -29,6 +29,8 @@ export default defineConfig({
   optimizeDeps: { include: ['lit', 'lit/directives/style-map.js'] },
   build: {
     outDir: 'build',
+    // The oldest browsers that the card supports; the reason is in docs/development.md, and the README names them.
+    target: ['chrome105', 'edge105', 'firefox110', 'safari16.0', 'ios16.0'],
     lib: {
       entry: 'src/index.ts',
       formats: ['es'],

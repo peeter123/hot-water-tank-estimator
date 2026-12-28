@@ -126,19 +126,24 @@ Every step here needs the user's explicit authorization in the session.
 - [ ] 6.3 Check the card during a heating run, during a shower and just after a charge. Verify: the coil, the flow, the
   bar's restart and the figures follow the entities; the evidence is dated in `private/installation.md`.
   Not checked live: the user skipped it for now on 2026-12-28 and reports it when something is wrong in normal use.
-- [ ] 6.4 User review: decide which of the existing hot water tiles the card replaces, and record the decision with its
+- [x] 6.4 User review: decide which of the existing hot water tiles the card replaces, and record the decision with its
   date here. Verify: the dashboard matches the decision, and the dashboard notes in `private/installation.md` are
   current.
+  User decision on 2026-12-28: the card replaces the tiles for hot water, shower water and shower time, which the user
+  removed. Charge level, heat loss, shower flow and the chart stay.
 - [ ] 6.5 After the user has pushed the change, check the first GitHub run of the card's CI job, including the browser
   tests, which run on Linux for the first time there. Verify: the job is green, with the date noted here.
 
 ## 7. Fixes from the whole-change review
 
-- [ ] 7.1 Draw the card correctly in the browsers that the README names, without `color-mix()` for the water, the heater
+- [x] 7.1 Draw the card correctly in the browsers that the README names, without `color-mix()` for the water, the heater
   and the bar (design decision 5, "Older browsers"), and set the build's target. Verify: unit tests with fixed blended
   colours; a browser test in which the page has no `color-mix()` shows no black or missing part; the colours in current
   browsers do not change visibly; and the README names the oldest browsers with their source in `docs/development.md`.
-- [ ] 7.2 Answer a user without permission with an error message instead of raising it (design decision 3). Verify:
+- [x] 7.2 Answer a user without permission with an error message instead of raising it (design decision 3). Verify:
   "User without permission" also checks that nothing is logged as an error.
-- [ ] 7.3 Bring the docs in line: the card in `docs/README.md`, `--card` in the README's "Development", and the test
+- [x] 7.3 Bring the docs in line: the card in `docs/README.md`, `--card` in the README's "Development", and the test
   name and the cold limit of 15 C in the colour tests. Verify: `python scripts/lint.py --card --hassfest` passes.
+- [x] 7.4 Add a picture of the card to the README (user decision 2026-12-28): the full layout in light and dark and the
+  compact layout, from the preview page with made-up values. Verify: the picture shows the card as built and nothing
+  from an installation, it has an alternative text, and `docs/development.md` says how to make it again.

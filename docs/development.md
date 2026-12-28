@@ -74,7 +74,7 @@ Findings come back with exit code 2, so the editing agent sees them and fixes th
 The card's source is in `frontend/`, a package of its own: TypeScript and Lit 3, bundled by Vite into one file,
 tested with Vitest (happy-dom, and headless Chromium through Playwright), linted with ESLint and formatted with
 Prettier. The built file `custom_components/hot_water_tank_estimator/frontend/hot-water-tank-card.js` is committed,
-because HACS installs the repository's files as they are. It is 63 kB (21 kB gzipped). Change the source
+because HACS installs the repository's files as they are. It is 65 kB (22 kB gzipped). Change the source
 and the built file in the same commit.
 
 **Source.** `src/index.ts` is the bundle's entry and lists the card in the card picker, `src/card.ts` is the card's
@@ -91,7 +91,7 @@ so unit tests run them directly:
 | `src/lib/sample.ts` | the made-up values of a card without a device |
 | other files in `src/lib/` | colours, the drawing's coordinates, formats in Home Assistant's units, what the card shows when |
 | `src/view/` | the tank drawing (SVG without text), the full and compact layouts (HTML) and the styles |
-| `dev/` | the preview page, stand-ins for `ha-card`, `ha-icon` and `ha-form`, and made-up messages; never bundled |
+| `dev/` | the preview page and the page of the README picture, stand-ins for `ha-card`, `ha-icon` and `ha-form`, and made-up messages; never bundled |
 | `test/` | happy-dom tests with a mock connection, `*.browser.test.ts` for positions, motion, fit and keyboard in Chromium, `node/` for the release |
 
 **Preview.** `bun run dev` in `frontend/` opens `dev/index.html`: the card in every state, with controls for the
@@ -102,6 +102,10 @@ also query parameters, for example `?state=Heating+run&theme=dark&width=300`. "A
 last charged two days ago, so that the start time shows its weekday. The messages in
 `dev/mock-tank.ts` repeat the model's formulas for the layers and the message's rounding; the tests use them too, so
 change them with `model.py` and `websocket.py`.
+
+**README picture.** `bun run picture` in `frontend/` takes `docs/images/card.png` from `dev/readme.html` at twice its
+size, with made-up values. Run it when the card's look changes; CI does not compare it. The README links it with a
+relative path, which the Marketplace and HACS resolve to the repository's files on GitHub.
 
 **Serving and loading.** `card.py`, called from `async_setup`, serves the committed file at
 `/hot_water_tank_estimator/hot-water-tank-card.js` (`async_register_static_paths`; `http` is in the manifest's
@@ -136,8 +140,40 @@ message, and at midnight the bar's start time gets its weekday or date. One time
 every full minute and draws again only when one of these happened. Calendar days, weekdays and times follow the time
 zone, language and time format of Home Assistant.
 
-**Colours.** The water colours are hex colours, so that the card can calculate its yellow for lukewarm water from the
-medium colour (`src/lib/colors.ts`); the blends between them are CSS colour mixes.
+**Colours.** The water colours are hex colours. `src/lib/colors.ts` calculates the yellow for lukewarm water from the
+medium colour, and every blend of water colours (the water, the outlet, the coil during a run, the tint of the warmth
+and the bar) in OKLab, as CSS `color-mix(in oklab, ...)` would, within 1 per RGB channel
+(`test/colors.browser.test.ts` compares them in Chromium). A gradient between hex colours blends in sRGB, not in
+OKLab as one with colour mixes does, so `waterStops` adds stops to the water's gradient where the two differ. The
+warning, alarm, standing loss, idle heater, heat
+recovery and bar border colours mix a theme colour, which is not known in TypeScript. `src/view/styles.ts` holds them
+as custom properties `--hwt-*`: a plain theme colour, replaced by the `color-mix()` inside `@supports`. An
+`@supports` rule is needed, because a browser does not drop an unknown function in a declaration with `var()` when it
+reads the style sheet. In the plain colours the warning and alarm have less contrast, and the recovering heater has the
+theme's warning colour.
+
+**Browsers.** The oldest are Chrome and Edge 105, Firefox 110, Safari and iOS 16.0. `build.target` in
+`vite.config.ts` names them, and the README names them for users. Home Assistant also loads the card in older browsers;
+they are not supported. The versions are those of MDN's compatibility data
+([`@mdn/browser-compat-data`](https://github.com/mdn/browser-compat-data) 8.1.14, read on 2026-12-28):
+
+| Feature the card uses | Chrome, Edge | Firefox | Safari |
+|---|---|---|---|
+| Container queries and their units (`@container`, `cqi`) | 105 | 110 | 16.0 |
+| Public class fields | 72, 79 | 69 | 16.0 (partly from 14.1) |
+| Private class fields (`static #e`, which the build writes) | 74, 79 | 90 | 14.1, iOS 14.5 |
+| `aspect-ratio` | 88 | 89 | 15.0 |
+| `inset` | 87 | 66 | 14.1 |
+| `:focus-visible` | 86 | 85 | 15.4 |
+| `??=` | 85 | 79 | 14.0 |
+| `gap` in a flex box | 84 | 63 | 14.1 |
+| `?.` and `??` | 80 | 74 | 13.1 |
+| `clamp()`, `min()`, `max()` | 79 | 75 | 13.1 |
+| Custom elements, shadow DOM, `:host`, reduced motion, `Intl` hour cycle | 74, 79 or older | 63 or older | 13.0 or older |
+
+Container queries alone set the limit for Chrome, Edge and Firefox: the next highest features need Chrome 88 and
+Firefox 90. `color-mix()` needs Chrome 111, Firefox 113 and Safari 16.2, which is why the card does without it where it
+can. Check this list when the source starts to use a newer feature.
 
 **Drawing rules.** The ids inside a drawing are numbered per card. An animation changes only position (transform, or
 the offset of dashes) and opacity, never a filter, and stops when the browser asks for reduced motion.
@@ -283,7 +319,8 @@ core integrations:
   - A subscription holds the entry ID, not the estimator, and listens to the entry's dispatcher signal and to its
     state (`async_on_state_change`), so it lives through a reload, a failed setup and the removal of the entry.
   - A device that is not a tank gives `not_found`. A user without read permission for the tank's "Hot water
-    remaining" entity gets `unauthorized`.
+    remaining" entity gets `unauthorized`, sent with
+    `send_error` and not raised: core logs a raised `Unauthorized` as an error, and the card asks again every minute.
 - The config flow stores everything in the entry options. The sensor height and the thermocline width are
   percentages there, and fractions in the model.
 - All user-facing text lives in `strings.json` and `translations/en.json`. Plain text, no emoji.

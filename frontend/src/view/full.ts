@@ -1,7 +1,7 @@
 // The full layout: the tank with its temperatures beside it, the figures and status texts, and the bar.
 import { html, nothing, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
-import { LOSS_COLOR, waterColor } from '../lib/colors';
+import { waterColor } from '../lib/colors';
 import { clockTime, degrees, energy, temperature, volume } from '../lib/format';
 import { heaterShape, MARKER, RIGHT, viewBox, yOfHeight, type ViewBox } from '../lib/geometry';
 import { barSegments, heaterState, showerFlows, type BarPart } from '../lib/state';
@@ -151,7 +151,7 @@ function bar(hass: HassLike | undefined, data: TankData, options: CardOptions, n
     left: waterColor(data.t_charged, options.colors),
     showers: options.colors.medium,
     other: waterColor(data.t_cold, options.colors),
-    loss: LOSS_COLOR,
+    loss: 'var(--hwt-loss)',
   };
   const segments = barSegments(data.heat);
   return html`<div class="use">

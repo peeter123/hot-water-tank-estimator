@@ -1,12 +1,34 @@
 // The card's styles. Only the water, the lit heater and the bar have colour of their own; everything else uses the
 // theme's variables, so light and dark themes work.
 import { css, unsafeCSS } from 'lit';
-import { ALARM_COLOR, WARNING_COLOR } from '../lib/colors';
+import { ALARM_COLOR, IDLE_COLOR, LOSS_COLOR, RECOVERY_COLOR, WARNING_COLOR } from '../lib/colors';
 
 export const cardStyles = css`
   :host {
     display: block;
     height: 100%;
+    /* The colours that mix a theme colour, as a plain theme colour for a browser without color-mix(). */
+    --hwt-warning: var(--warning-color, #ffa600);
+    --hwt-alarm: var(--error-color, #db4437);
+    --hwt-loss: var(--secondary-text-color);
+    --hwt-idle: var(--secondary-text-color);
+    --hwt-bar-border: var(--divider-color);
+  }
+  .heater {
+    --hwt-recovery: var(--warning-color, #ffa600);
+  }
+  /* A declaration with var() is not dropped where color-mix() is unknown, so the mixes need the condition. */
+  @supports (color: color-mix(in oklab, red, blue)) {
+    :host {
+      --hwt-warning: ${unsafeCSS(WARNING_COLOR)};
+      --hwt-alarm: ${unsafeCSS(ALARM_COLOR)};
+      --hwt-loss: ${unsafeCSS(LOSS_COLOR)};
+      --hwt-idle: ${unsafeCSS(IDLE_COLOR)};
+      --hwt-bar-border: color-mix(in srgb, var(--secondary-text-color) 50%, transparent);
+    }
+    .heater {
+      --hwt-recovery: ${unsafeCSS(RECOVERY_COLOR)};
+    }
   }
   ha-card {
     box-sizing: border-box;
@@ -316,10 +338,10 @@ export const cardStyles = css`
     font-weight: 400;
   }
   .row .content > span.big.warning {
-    color: ${unsafeCSS(WARNING_COLOR)};
+    color: var(--hwt-warning);
   }
   .row .content > span.big.alarm {
-    color: ${unsafeCSS(ALARM_COLOR)};
+    color: var(--hwt-alarm);
   }
   .statuses {
     min-height: 5.4em;
@@ -359,7 +381,7 @@ export const cardStyles = css`
     margin: 6px 0;
     overflow: hidden;
     background: var(--secondary-background-color);
-    border: 1px solid color-mix(in srgb, var(--secondary-text-color) 50%, transparent);
+    border: 1px solid var(--hwt-bar-border);
     border-radius: 6px;
   }
   /* Sets neighbouring parts of the bar apart, also in nearly the same colour, without changing their widths. */
