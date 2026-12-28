@@ -371,6 +371,11 @@ device per entry, so only the rules about devices appearing or disappearing at r
 - Fixtures in `tests/fixtures/` come from `scripts/anonymise.py`: made-up entity IDs and only the roles the model
   uses. No real entity ID, hostname or serial enters the repository; the real ones stay in the git-ignored
   `private/` folder.
+- `tests/test_fixtures.py` checks the `tests/fixtures/*.json` files against its list of made-up IDs. It fails on any
+  other ID among the entities, and on another ID of the usual domains elsewhere in the text. Add a new made-up ID to
+  that list.
+- `tests/test_lint.py` runs the Markdown check of `scripts/lint.py` on a temporary file: CRLF line endings are a
+  finding that names the file, and fixing turns them into LF.
 - `tests/test_replay.py` replays the fixtures through the model with a tick every 5 minutes. A fixture is one JSON
   file: tank volume and sensor height, the window, and the states per made-up entity with its role and unit. The
   format is in the docstring of `scripts/anonymise.py`. The tests read the tank parameters from the fixture, so

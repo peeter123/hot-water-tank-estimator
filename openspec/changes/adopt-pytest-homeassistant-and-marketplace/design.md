@@ -92,8 +92,11 @@ confirm in the live interface (task 2.4):
 - **Fixtures.** A test reads every `tests/fixtures/*.json` and compares its `entities` keys with a fixed set in the
   test: `binary_sensor.dhw_heating` and `sensor.` with `bathroom_humidity`, `dhw_energy`, `flow_temperature`,
   `return_temperature`, `tank_temperature` and `water_meter`. An allow list needs no real ID in the repository, and a
-  new made-up ID has to be added on purpose. Entity IDs elsewhere in a fixture's text are checked with a pattern for
-  the domains `sensor` and `binary_sensor`. The two `previous_release_*.txt` files are code and are left out.
+  new made-up ID has to be added on purpose. Every other string in a fixture is searched, after decoding the JSON, for
+  IDs of the domains a tank or heater installation has: `binary_sensor`, `button`, `climate`, `input_boolean`,
+  `input_number`, `number`, `select`, `sensor`, `switch` and `water_heater` (widened on 2026-12-28 after the review
+  of group 3: the spec scenario covers any entity ID, and the heater's own IDs are often of these domains). The two
+  `previous_release_*.txt` files are code and are left out.
 - **Markdown.** A test writes a CRLF file in a temporary folder and runs `check_markdown` of `scripts/lint.py` on it,
   with the root and the file list replaced (the container has no git). It checks the result, the file's name in the
   output and the repair with `--fix`.

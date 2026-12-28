@@ -47,11 +47,11 @@ Applies to every group:
 
 ## 3. Guard tests
 
-- [ ] 3.1 Add the test for the fixtures' entity IDs (design decision 7). Verify: it passes, and it fails and names the
+- [x] 3.1 Add the test for the fixtures' entity IDs (design decision 7). Verify: it passes, and it fails and names the
   fixture and the ID when one ID in a copy of a fixture is changed.
-- [ ] 3.2 Add the test for a Markdown file with CRLF line endings (design decision 7). Verify: it covers the scenario
+- [x] 3.2 Add the test for a Markdown file with CRLF line endings (design decision 7). Verify: it covers the scenario
   "Markdown with CRLF" of the packaging spec, both the finding and the repair.
-- [ ] 3.3 Describe both tests under "Tests" in `docs/development.md` and remove the backlog item "Small follow-ups
+- [x] 3.3 Describe both tests under "Tests" in `docs/development.md` and remove the backlog item "Small follow-ups
   from the whole-change review of add-hot-water-estimator". Verify: `python scripts/lint.py --card --hassfest` passes.
 
 ## 4. Check on GitHub

@@ -53,15 +53,6 @@ From `add-tank-insights-and-controls` (proposal, Out of scope).
   and evidence from a tank that has one.
 - The development installation has no element.
 
-## Small follow-ups from the whole-change review of add-hot-water-estimator
-
-Added 2026-11-04, from the review before that change was archived. It is not blocking; it is kept here so it is not
-lost. The other two items of that review moved to `harden-sources-and-heat-input`.
-
-- **Guard the fixtures against real entity IDs.** The packaging scenarios "Fixture from real history" and
-  "Markdown with CRLF" were verified once by hand (tasks 3.2 and 1.3). Add tests: one that every entity ID in
-  `tests/fixtures/` is one of the made-up IDs, and one that the Markdown check rejects a CRLF file.
-
 ## Rewrite the README to the README style rules
 
 Added 2026-12-09 at the user's request. A restructure, so it starts with a keep, move or remove table for the user
