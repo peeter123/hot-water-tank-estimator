@@ -16,9 +16,9 @@ The repository SHALL be installable from its link in the Home Assistant Marketpl
   requirements.
 
 #### Scenario: Add as custom repository
-- **WHEN** a user adds the repository URL in the Marketplace and downloads it
-- **THEN** after a restart, "Hot Water Tank Estimator" can be added from Settings, Devices and services, and each
-  entry is listed on the Integrations page with its tank device
+- **WHEN** a user adds the repository URL in the Marketplace and installs it
+- **THEN** "Hot Water Tank Estimator" can be set up without a restart, and each entry is listed on the Integrations page
+  with its tank device
 
 #### Scenario: Categories in the manifest
 - **WHEN** the Marketplace validation runs on the repository
@@ -75,5 +75,6 @@ The integration's folder SHALL hold the built dashboard card in its `frontend/` 
 integration needs no build step, no JavaScript tools and no further download.
 
 #### Scenario: Installed through HACS or by hand
-- **WHEN** a user downloads the integration through the Marketplace or copies its folder by hand
-- **THEN** the card works after a restart
+- **WHEN** a user installs the integration through the Marketplace, or copies its folder by hand and restarts Home
+  Assistant, then adds a tank and reloads the page
+- **THEN** the card is available, with nothing else to build or download

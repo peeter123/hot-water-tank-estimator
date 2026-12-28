@@ -5,6 +5,10 @@
     "frontend",
     "recorder"
   ],
+  "categories": [
+    "climate.water_heaters",
+    "helpers.calculate_value"
+  ],
   "codeowners": [
     "@peeter123"
   ],

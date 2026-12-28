@@ -75,7 +75,7 @@ Findings come back with exit code 2, so the editing agent sees them and fixes th
 The card's source is in `frontend/`, a package of its own: TypeScript and Lit 3, bundled by Vite into one file,
 tested with Vitest (happy-dom, and headless Chromium through Playwright), linted with ESLint and formatted with
 Prettier. The built file `custom_components/hot_water_tank_estimator/frontend/hot-water-tank-card.js` is committed,
-because HACS installs the repository's files as they are. It is 65 kB (22 kB gzipped). Change the source
+because the Marketplace installs the repository's files as they are. It is 65 kB (22 kB gzipped). Change the source
 and the built file in the same commit.
 
 **Source.** `src/index.ts` is the bundle's entry and lists the card in the card picker, `src/card.ts` is the card's
@@ -106,7 +106,7 @@ change them with `model.py` and `websocket.py`.
 
 **README picture.** `bun run picture` in `frontend/` takes `docs/images/card.png` from `dev/readme.html` at twice its
 size, with made-up values. Run it when the card's look changes; CI does not compare it. The README links it with a
-relative path, which the Marketplace and HACS resolve to the repository's files on GitHub.
+relative path, which the Marketplace resolves to the repository's files on GitHub.
 
 **Serving and loading.** `card.py`, called from `async_setup`, serves the committed file at
 `/hot_water_tank_estimator/hot-water-tank-card.js` (`async_register_static_paths`; `http` is in the manifest's
@@ -334,9 +334,10 @@ same standard as core integrations. The test package, the ruff rules and hassfes
 ## Continuous integration
 
 Two workflows in `.github/workflows/` run on every push and pull request:
-- `validate.yml` runs hassfest (`home-assistant/actions/hassfest`) and the HACS action (`hacs/action`, category
-  integration). The HACS check needs the repository's description, topics and issues, so it fails until the GitHub
-  repository has them.
+- `validate.yml` runs hassfest (`home-assistant/actions/hassfest`) and the Marketplace validation (`hacs/action`,
+  category integration). The validation needs the repository's description, topics and issues, so it fails until the
+  GitHub repository has them. The file `hacs.json` and the action `hacs/action` keep their names, because the
+  Marketplace reads the one and documents both.
 - `lint.yml` has two jobs. The first sets up Python (from `.python-version`) and uv (pinned, see the table) and runs
   `python scripts/lint.py`. On Linux that runs pytest through `uv run` with the pinned `requirements_test.txt`. The
   second also sets up Node.js and bun, installs the card's packages with `bun ci` (which fails when `package.json`

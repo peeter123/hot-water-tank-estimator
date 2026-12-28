@@ -33,7 +33,7 @@ rules:
     comment: The README opens with what the integration estimates and how.
   docs-installation-instructions:
     status: done
-    comment: The README section Installation gives the HACS and the manual steps.
+    comment: The README section Installation gives the Marketplace and the manual steps.
   docs-removal-instructions:
     status: done
     comment: The README section Removal says how to delete an entry and what is left behind.

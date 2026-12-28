@@ -1,4 +1,4 @@
-"""Tests for the integration manifest and HACS metadata."""
+"""Tests for the integration manifest and the Marketplace metadata."""
 
 import json
 from pathlib import Path
@@ -26,6 +26,10 @@ def test_manifest_fields() -> None:
     assert manifest["requirements"] == []
     assert manifest["dependencies"] == ["http"]
     assert manifest["after_dependencies"] == ["frontend", "recorder"]
+    assert manifest["categories"] == [
+        "climate.water_heaters",
+        "helpers.calculate_value",
+    ]
 
 
 def test_pyproject_version() -> None:
@@ -35,10 +39,12 @@ def test_pyproject_version() -> None:
     assert project["version"] == manifest["version"]
 
 
-def test_hacs_json() -> None:
-    """The HACS metadata has the display name."""
-    hacs = json.loads((ROOT / "hacs.json").read_text("utf-8"))
-    assert hacs["name"] == "Hot Water Tank Estimator"
+def test_marketplace_metadata() -> None:
+    """The metadata has the display name and the minimum version, which the README names."""
+    metadata = json.loads((ROOT / "hacs.json").read_text("utf-8"))
+    assert metadata["name"] == "Hot Water Tank Estimator"
+    assert metadata["homeassistant"] == "2026.11.0"
+    assert "Home Assistant 2026.11 or newer" in (ROOT / "README.md").read_text("utf-8")
 
 
 def test_manifest_key_order() -> None:

@@ -1,8 +1,8 @@
 # Hot Water Tank Estimator
 
 A Home Assistant custom integration that estimates the hot water left in a domestic hot water tank without a tank
-flow meter. It is generic and published for HACS. It is developed against one live installation, whose details live
-only in the git-ignored `private/` folder.
+flow meter. It is generic and published for the Home Assistant Marketplace. It is developed against one live
+installation, whose details live only in the git-ignored `private/` folder.
 
 - Code: `custom_components/hot_water_tank_estimator/`. `model.py` is pure Python with no Home Assistant imports, so
   unit tests and `scripts/backtest.py` can run it directly.

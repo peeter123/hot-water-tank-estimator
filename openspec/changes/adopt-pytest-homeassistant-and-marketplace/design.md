@@ -78,10 +78,14 @@ The user decided on 2026-12-28 that HACS is obsolete and the Marketplace replace
 `hacs/action`, with one sentence in `docs/development.md` that says why. The CI job is shown as "Marketplace
 validation" and its id becomes `marketplace`. The archived changes and the private notes stay as they are.
 
-README steps, for the user to confirm in the live interface before the wording is final (task 2.4):
-- **Install:** Settings, Marketplace, Add from link, enter the repository's address, download, restart when Home
-  Assistant asks for it, then add the integration.
-- **Remove:** delete the entry, then open the repository in the Marketplace and choose Uninstall, and restart.
+README steps, from the Marketplace's official documentation (corrected on 2026-12-28 during group 2), for the user to
+confirm in the live interface (task 2.4):
+- **Install:** Settings, Marketplace, Add from link, enter the repository's address (this needs a connected GitHub
+  account), then Install. A first install of an integration with a config flow loads without a restart and opens the
+  setup.
+- **Update:** it appears under Settings, Updates, and needs a restart, which a repair offers.
+- **Remove:** delete the entries, then open the repository in the Marketplace, choose Uninstall and restart when the
+  repair asks for it.
 
 ### 7. The guard tests
 

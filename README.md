@@ -47,18 +47,24 @@ displays; it does not control the heater. It needs no tank flow meter, only sens
 
 ## Installation
 
-Home Assistant 2026.10 or newer is needed.
+Home Assistant 2026.11 or newer is needed.
 
-Through HACS:
-1. In HACS, open the menu, choose Custom repositories, and add `https://github.com/peeter123/hot-water-tank-estimator`
-   with the type Integration.
-2. Search for "Hot Water Tank Estimator" in HACS and download it.
-3. Restart Home Assistant.
-4. Add "Hot Water Tank Estimator" under Settings, Devices and services, Add integration.
+Through the Marketplace:
+1. Go to Settings, Marketplace. The Marketplace is for administrators only, and it shows a warning the first time,
+   which you have to accept.
+2. Select Add from link in the upper-right corner, enter `https://github.com/peeter123/hot-water-tank-estimator` under
+   GitHub link and select Add. If the Marketplace asks for a type, select Integration under Type and select Add again.
+   Adding a repository from a link needs a connected GitHub account; the Marketplace asks you to connect one.
+3. Select "Hot Water Tank Estimator" in the list, select Install, and select Install again in the dialog.
+4. The setup of the integration opens, without a restart. If you close it, add "Hot Water Tank Estimator" later under
+   Settings, Devices and services, Add integration.
+
+A new version shows under Settings, Updates. After you install it, restart Home Assistant: a repair under Settings,
+System, Repairs reminds you and can restart it for you.
 
 By hand: copy the folder `custom_components/hot_water_tank_estimator` of this repository into the
-`custom_components` folder of your Home Assistant configuration, restart Home Assistant, and add the integration as
-in step 4.
+`custom_components` folder of your Home Assistant configuration, restart Home Assistant, and add the integration under
+Settings, Devices and services, Add integration.
 
 ## Configuration
 
@@ -441,8 +447,14 @@ with the fitted ones. The usage, all arguments and what the numbers mean are in
 
 Open the entry under Settings, Devices and services, choose the three dots and Delete. The entities and the device
 go with it, and the stored model state and calibration are deleted. The source entities (meters, sensors) are not
-touched. To remove the integration completely, then remove it in HACS (or delete the folder from
-`custom_components`) and restart Home Assistant.
+touched.
+
+To remove the integration completely, delete all its entries first. If you installed it through the Marketplace, Home
+Assistant asks after the last one whether to uninstall the integration too. After an uninstall, restart Home Assistant
+when a repair under Settings, System, Repairs asks for it. If it is not uninstalled yet:
+- installed through the Marketplace: go to Settings, Marketplace, select "Hot Water Tank Estimator", select the three
+  dots in the upper-right corner, then Uninstall, and confirm.
+- installed by hand: delete the folder `custom_components/hot_water_tank_estimator` and restart Home Assistant.
 
 Remove the card from your dashboards as well, and the resource for
 [dashboards cast to a screen](#dashboards-cast-to-a-screen) if you added one.

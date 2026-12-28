@@ -29,20 +29,21 @@ Applies to every group:
 
 ## 2. Marketplace instead of HACS
 
-- [ ] 2.1 Add the categories to the manifest (design decision 4). Verify: `tests/test_manifest.py` checks the exact
+- [x] 2.1 Add the categories to the manifest (design decision 4). Verify: `tests/test_manifest.py` checks the exact
   list and the key order, and `python scripts/lint.py --hassfest` passes without a manifest warning.
-- [ ] 2.2 Set the minimum version 2026.11.0 in `hacs.json` and the README (design decision 5). Verify: a test checks
+- [x] 2.2 Set the minimum version 2026.11.0 in `hacs.json` and the README (design decision 5). Verify: a test checks
   the version in `hacs.json` and that the README names 2026.11.
-- [ ] 2.3 Replace HACS with the Marketplace (design decision 6): the README's "Installation" and "Removal",
+- [x] 2.3 Replace HACS with the Marketplace (design decision 6): the README's "Installation" and "Removal",
   `docs/development.md`, `AGENTS.md`, `openspec/config.yaml`, the comment in `quality_scale.yaml`, the docstrings in
   `tests/test_manifest.py`, and the job in `.github/workflows/validate.yml`. Say once in `docs/development.md` why
   `hacs.json` and `hacs/action` keep their names. Remove the backlog item "Manifest categories, after the next Home
   Assistant release", and add the Marketplace's exclude markers for the install steps to the README rewrite item.
   Verify: `git grep -in hacs` outside `openspec/` finds only those two names, and `check-jsonschema` accepts the
   workflow.
-- [ ] 2.4 User review: the user compares the README's install and removal steps with the Marketplace in their Home
+- [x] 2.4 User review: the user compares the README's install and removal steps with the Marketplace in their Home
   Assistant, without changing anything there. Record the decision with its date here. Verify: the names of the menus
   and buttons in the README are those of the interface, and `python scripts/lint.py --hassfest` passes.
+  User decision on 2026-12-28: the names and the wording are fine as written.
 
 ## 3. Guard tests
 
@@ -61,4 +62,5 @@ Applies to every group:
 ## Workflow follow-up
 
 - Whole-change Opus review, then sync the packaging spec delta and archive the change.
-- At the sync, replace HACS in the Purpose of `openspec/specs/packaging/spec.md` by hand: a delta cannot change it.
+- At the sync, replace HACS by hand in the Purpose of `openspec/specs/packaging/spec.md` and in the title of its
+  scenario "Installed through HACS or by hand": a delta can change neither.
