@@ -184,7 +184,8 @@ with a result, then one message at once and one after each change:
   comes at "unload in progress" (core), which this covers. A removed entry gives `not_loaded` as well.
 - **Errors.** A device that is unknown or not a tank gives the error `not_found`.
 - **Permission.** A user without read permission for the tank's "Hot water remaining" entity gets `unauthorized`, so the
-  subscription shows nobody more than the entities do. No admin right is needed.
+  subscription shows nobody more than the entities do. No admin right is needed. It is sent as an error answer and not
+  raised: core logs a raised one as an error, and the card asks again every minute.
 
 *Alternative:* attributes on a sensor. Rejected (user decision 2): the recorder would store them at every change.
 
@@ -240,6 +241,11 @@ cannot work in YAML mode.
   over a light tint there. The blend is in the OKLab colour space: a plain RGB blend of the blue and the amber is olive
   green around 25 C, which a large mixed zone shows (compared in the draft review). Text never relies on colour alone.
   Contrast is checked in light and dark theme.
+- **Older browsers** (whole-change review, 2026-12-28). Home Assistant still loads the card in browsers without
+  `color-mix()`, which would draw a black tank there. The card therefore calculates the blends of the water colours
+  itself, also those of the heater and the bar, and gives every mix with a theme colour a plain fallback. What is left
+  that a browser must support, such as container queries, sets the oldest browsers that the README names, and the
+  build's target is set to match.
 - **Style** (user decision 2026-12-26): a flat cutaway that matches the author's hrv-ventilation-card, without 3D
   shading, metal texture or waves. Its drawing code and card styles are the reference for sizes and colours.
 
@@ -264,7 +270,7 @@ cannot work in YAML mode.
   | shower water | `mdi:shower-head` |
   | hot water | `mdi:water-boiler` |
   | Heating | `mdi:heat-wave`, as the pre-heater of the hrv-ventilation-card |
-  | Shower running | `mdi:water` (`mdi:shower` looks like a bathtub) |
+  | Shower Running | `mdi:water` (`mdi:shower` looks like a bathtub) |
   | heat that is not hot yet | `mdi:thermometer-chevron-up` |
 - **Proportions**, from the interactive draft reviewed on 2026-12-26, in drawing units; group 3 may refine them in its
   user review:
@@ -387,7 +393,7 @@ proposal.
 - [The drawing looks more certain than the model is; recent charges had errors of a few K] → a marker for the one
   measured value, whole numbers for the figures, and the README. The user chose to leave out a label on the layers
   (2026-12-26).
-- [The bar is taken for an exact balance] → its title says "Estimated heat", and it shows no total.
+- [The bar is taken for an exact balance] → its title says "Estimated", and it shows no total.
 - [The bundle and the source drift apart] → `--card` and CI compare them.
 - [The build differs between Windows and Linux, so the comparison fails] → group 2 checks this in the Linux container
   before anything depends on it; LF line endings are already forced.

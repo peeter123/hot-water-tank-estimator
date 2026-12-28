@@ -115,17 +115,30 @@ Applies to every group:
 
 Every step here needs the user's explicit authorization in the session.
 
-- [ ] 6.1 Deploy the integration folder and restart Home Assistant. Verify: the entry is loaded, the entities have their
+- [x] 6.1 Deploy the integration folder and restart Home Assistant. Verify: the entry is loaded, the entities have their
   values from before the restart, the log has no new errors, the page's source has the card's address with its
   fingerprint, the card is in the picker after a reload, and the dashboard resources are unchanged. Rollback: deploy
   the previous version and restart.
-- [ ] 6.2 Add the full card to the heating dashboard and the compact card to the overview, next to the existing tiles.
+- [x] 6.2 Add the full card to the heating dashboard, next to the existing tiles, and to the overview (user decision
+  2026-12-28: the full card there too, below the ventilation card, instead of the compact one).
   Verify: the figures equal the entities, in light and dark theme on a desktop and a phone width. Record the places in
   `private/installation.md`. Rollback: remove the cards.
 - [ ] 6.3 Check the card during a heating run, during a shower and just after a charge. Verify: the coil, the flow, the
   bar's restart and the figures follow the entities; the evidence is dated in `private/installation.md`.
+  Not checked live: the user skipped it for now on 2026-12-28 and reports it when something is wrong in normal use.
 - [ ] 6.4 User review: decide which of the existing hot water tiles the card replaces, and record the decision with its
   date here. Verify: the dashboard matches the decision, and the dashboard notes in `private/installation.md` are
   current.
 - [ ] 6.5 After the user has pushed the change, check the first GitHub run of the card's CI job, including the browser
   tests, which run on Linux for the first time there. Verify: the job is green, with the date noted here.
+
+## 7. Fixes from the whole-change review
+
+- [ ] 7.1 Draw the card correctly in the browsers that the README names, without `color-mix()` for the water, the heater
+  and the bar (design decision 5, "Older browsers"), and set the build's target. Verify: unit tests with fixed blended
+  colours; a browser test in which the page has no `color-mix()` shows no black or missing part; the colours in current
+  browsers do not change visibly; and the README names the oldest browsers with their source in `docs/development.md`.
+- [ ] 7.2 Answer a user without permission with an error message instead of raising it (design decision 3). Verify:
+  "User without permission" also checks that nothing is logged as an error.
+- [ ] 7.3 Bring the docs in line: the card in `docs/README.md`, `--card` in the README's "Development", and the test
+  name and the cold limit of 15 C in the colour tests. Verify: `python scripts/lint.py --card --hassfest` passes.

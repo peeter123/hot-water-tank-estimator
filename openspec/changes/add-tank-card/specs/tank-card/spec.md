@@ -89,7 +89,7 @@ SHALL keep its default: blue, amber and red.
 
 ### Requirement: Heat recovery
 While heat outside a heating run comes into the tank, the full layout SHALL light the heater dimly and say "Heat
-recovery", without the flow and return temperatures. This SHALL end 15 minutes after the last such heat, or when a run
+Recovery", without the flow and return temperatures. This SHALL end 15 minutes after the last such heat, or when a run
 starts.
 
 #### Scenario: Heat pump heats the house and the tank
