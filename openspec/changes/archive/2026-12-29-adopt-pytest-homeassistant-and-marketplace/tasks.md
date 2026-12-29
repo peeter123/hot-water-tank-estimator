@@ -56,8 +56,10 @@ Applies to every group:
 
 ## 4. Check on GitHub
 
-- [ ] 4.1 **Requires the user's explicit authorization** (the push): after the push, check the CI run. Verify: all
+- [x] 4.1 **Requires the user's explicit authorization** (the push): after the push, check the CI run. Verify: all
   jobs are green, the job "Marketplace validation" gives no warning about categories, and the date is noted here.
+  Green on 2026-12-29 at b31e0c3: lint and test (760 passed), dashboard card, hassfest and Marketplace validation (all
+  10 checks passed, no warning about categories).
 
 ## Workflow follow-up
 

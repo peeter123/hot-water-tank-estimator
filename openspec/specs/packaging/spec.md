@@ -3,21 +3,31 @@
 ## Purpose
 
 Describes how the integration is distributed, documented and checked so that other Home Assistant users can
-install it through HACS and understand how to tune it.
+install it through the Marketplace and understand how to tune it.
 
 ## Requirements
 
-### Requirement: Installable through HACS
-The repository SHALL be installable as a HACS custom repository of type integration. It needs:
-- a `hacs.json` with the display name;
+### Requirement: Installable through the Marketplace
+The repository SHALL be installable from its link in the Home Assistant Marketplace, as an integration. It needs:
+- a `hacs.json` with the display name and the minimum Home Assistant version;
 - the integration in `custom_components/hot_water_tank_estimator/`;
 - a manifest with domain, name, version, documentation and issue tracker URLs, codeowners, `config_flow` true,
-  `integration_type` device (one tank device per entry), `iot_class` calculated, and no runtime requirements.
+  categories, `integration_type` device (one tank device per entry), `iot_class` calculated, and no runtime
+  requirements.
 
 #### Scenario: Add as custom repository
-- **WHEN** a user adds the repository URL in HACS as an integration and downloads it
-- **THEN** after a restart, "Hot Water Tank Estimator" can be added from Settings, Devices and services, and each
-  entry is listed on the Integrations page with its tank device
+- **WHEN** a user adds the repository URL in the Marketplace and installs it
+- **THEN** "Hot Water Tank Estimator" can be set up without a restart, and each entry is listed on the Integrations page
+  with its tank device
+
+#### Scenario: Categories in the manifest
+- **WHEN** the Marketplace validation runs on the repository
+- **THEN** it finds the categories `climate.water_heaters` and `helpers.calculate_value` in the manifest, and gives no
+  warning or error about them
+
+#### Scenario: Home Assistant older than the Marketplace
+- **WHEN** `hacs.json` is read for the minimum Home Assistant version
+- **THEN** it names 2026.11.0, the first version with the Marketplace, and the README names the same version
 
 ### Requirement: Own brand images
 The integration SHALL ship exactly two brand files in `custom_components/hot_water_tank_estimator/brand/`,
@@ -56,7 +66,7 @@ Assistant version of at least 2026.3.
 The README SHALL cover:
 - what the integration estimates and what it needs;
 - how to find the tank sensor's height from the tank's data sheet;
-- installation through HACS and by hand;
+- installation through the Marketplace and by hand;
 - each config and options field;
 - each entity;
 - a short explanation of the model, linking to `docs/model.md`;
@@ -108,8 +118,8 @@ reconfigure step in the config flow).
   every rule of hassfest's rule list with a valid status, and hassfest passes
 
 ### Requirement: Automated checks
-GitHub Actions SHALL run hassfest, HACS validation, `python scripts/lint.py` and its `--card` checks on every push and
-pull request.
+GitHub Actions SHALL run hassfest, the Marketplace validation, `python scripts/lint.py` and its `--card` checks on every
+push and pull request.
 
 #### Scenario: Pull request with a lint error
 - **WHEN** a pull request introduces a ruff error
@@ -127,13 +137,19 @@ dashboard IDs of a real installation. Fixtures SHALL use made-up entity IDs.
 - **WHEN** a replay fixture is built from a real shower
 - **THEN** its entity IDs are replaced with made-up ones such as `sensor.tank_temperature` before it is committed
 
+#### Scenario: Unknown entity ID in a fixture
+- **WHEN** a JSON fixture holds an entity ID that is not one of the made-up IDs listed in the tests, among its entities
+  or, for the usual domains of a tank or heater, elsewhere in its text
+- **THEN** the test suite fails and names the fixture and the entity ID
+
 ### Requirement: Card in the download
 The integration's folder SHALL hold the built dashboard card in its `frontend/` folder, so that installing the
 integration needs no build step, no JavaScript tools and no further download.
 
-#### Scenario: Installed through HACS or by hand
-- **WHEN** a user downloads the integration through HACS or copies its folder by hand
-- **THEN** the card works after a restart
+#### Scenario: Installed through the Marketplace or by hand
+- **WHEN** a user installs the integration through the Marketplace, or copies its folder by hand and restarts Home
+  Assistant, then adds a tank and reloads the page
+- **THEN** the card is available, with nothing else to build or download
 
 ### Requirement: Card checks
 `python scripts/lint.py --card` SHALL also run the dashboard card's checks (types, lint, format and tests), build the
